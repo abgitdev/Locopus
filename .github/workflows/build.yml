@@ -1,0 +1,44 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Locopus.app
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27.3
+        run: sudo xcode-select -s /Applications/Xcode_27.3.app
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+
+      - name: Build the app
+        run: app/build-apps.sh --dest "$RUNNER_TEMP/app"
+
+      - name: Build the installer target
+        run: app/native/build.sh
+
+      - name: Verify the bundles
+        run: |
+          app="$RUNNER_TEMP/app/Locopus.app"
+          codesign --verify --deep --strict "$app"
+          codesign --verify --deep --strict app/native/Locopus.app
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(. lib/product.sh; echo "$LOCOPUS_VERSION")"
+          test -x "$app/Contents/MacOS/Locopus"
+          test -x "$app/Contents/MacOS/Cleanup"
+          test -x "$app/Contents/Resources/Tools/bin/locopus"

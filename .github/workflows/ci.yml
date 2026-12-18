@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Source checks
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27.3
+        run: sudo xcode-select -s /Applications/Xcode_27.3.app
+
+      - name: Swift compiles without warnings
+        working-directory: app/native
+        run: |
+          swiftc -typecheck -warnings-as-errors Sources/*.swift
+          swiftc -typecheck -warnings-as-errors -D LAUNCHER Sources/*.swift
+          swiftc -typecheck -warnings-as-errors Tools/Cleanup.swift
+
+      - name: Shell and Perl syntax
+        run: |
+          for f in bin/locopus lib/*.sh app/*.sh app/native/*.sh app/native/Release/*.sh app/tools/*.sh; do
+            bash -n "$f"
+          done
+          perl -c lib/log-writer.pl
+
+      - name: Translation files are valid
+        run: |
+          for f in app/native/Resources/*.lproj/*.strings app/native/Resources/*.lproj/*.stringsdict; do
+            plutil -lint "$f"
+          done
+          awk -F '\t' 'NF != 2 { print FILENAME ":" NR ": expected 2 columns"; bad = 1 } END { exit bad }' \
+            app/native/Resources/ru.lproj/Shell.tsv
+
+      - name: Command line responds
+        run: bin/locopus --help > /dev/null

@@ -1,0 +1,53 @@
+# Local application state
+/runtime/
+# Development and test output
+/.work/
+.DS_Store
+
+# Local projects, settings, secrets and model weights
+/Project local/
+.claude/
+.codex/
+.local/
+CLAUDE.md
+AGENTS.md
+.env*
+*.key
+*.p12
+*.pem
+*.log
+*.gguf
+*.safetensors
+*.dmg
+*.zip
+*.app/
+*.jsonl
+*.part
+*.sparsebundle/
+*.mobileprovision
+*.p8
+*.keychain*
+*.cer
+*.der
+*.xcuserstate
+xcuserdata/
+
+# Local release inputs and generated reports
+/app/native/Release/KeyTool*
+/docs/prompts/
+/docs/RESEARCH.md
+/docs/help/
+*.bundle
+*.csv
+*.html
+*.command
+*.env
+*.trace
+*.ips
+*.xcresult/
+*.dSYM/
+*.jsonl.*
+
+# Local development checks
+/tests/
+/app/native/Tests/

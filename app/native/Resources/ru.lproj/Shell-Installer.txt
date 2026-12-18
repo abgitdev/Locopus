@@ -1,0 +1,14 @@
+Установщик Locopus — Claude Code на модели Qwen4, которая работает прямо на этом Mac.
+
+  --json --model ПУТЬ [--engine splash|omlx|llama|mtp]  выполнить установку
+  --omlx-mtp auto|1-8|off  глубина Lightning MTP
+  --omlx-trust on|off      разрешение на Python-код этой модели
+  --check-mac-json   проверить требования к Mac без установки
+  --models-json      найти модели без установки, по одному объекту JSON на строку
+  --check-model-json ПУТЬ  проверить файл или папку без сохранения
+  --apps-dir ПАПКА   переопределить папку установки
+  --draft-dir ПАПКА  выбрать готовую модель DFlash2
+  --help             эта справка
+
+Данные приложения: QWEN4_HOME (по умолчанию ~/Library/Application Support/Locopus).
+Журналы: ~/Library/Logs/Locopus/

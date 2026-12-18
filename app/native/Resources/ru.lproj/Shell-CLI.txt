@@ -1,0 +1,30 @@
+locopus — Claude Code на локальной Qwen4
+
+  locopus start            запустить сервер Qwen4 в фоне (если ещё не запущен)
+  locopus start --wait     запустить и дождаться готовности с индикатором
+  locopus stop             остановить сервер и освободить память
+  locopus restart          перезапустить сервер
+  locopus status [--json]  состояние сервера, модели и памяти
+  locopus log              открыть лог сервера (в «Консоли»)
+  locopus log -n 50        показать последние 50 строк лога здесь
+  locopus open [ПАПКА]     новое окно Терминала с Claude Code на Qwen4 (по умолчанию — текущая папка)
+  locopus open ПАПКА -- "вопрос"   то же, но сразу с первым вопросом
+  locopus run [АРГ...]    запустить сеанс Locopus в текущей папке
+  locopus model            показать текущую модель
+  locopus select-mtp ПУТЬ  выбрать GGUF и llama.cpp + MTP одной операцией
+  locopus update-engine splash|llama  обновить один движок через Homebrew
+  locopus model ПУТЬ       сменить модель (файл .gguf или папка MLX)
+  locopus port [N|auto]    показать/сменить порт (auto — первый свободный начиная с 8000)
+  locopus omlx-concurrent [1-8]  число одновременных запросов oMLX (по умолчанию 1)
+  locopus omlx-mtp [auto|1-8|off]  выбрать глубину Lightning MTP
+  locopus engine [splash|omlx|llama|mtp]  показать/сменить движок:
+                         omlx   — MLX с опцией Lightning MTP
+                         splash — Splash + draft DFlash2 (по умолчанию)
+                         llama  — llama.cpp без MTP
+                         mtp    — llama.cpp со встроенной или отдельной MTP-головой
+  locopus recent           недавние папки проектов
+  locopus permissions [inherit|default|acceptEdits|plan|auto|bypassPermissions]  разрешения Claude в окнах Qwen4
+  locopus memory [auto|N]  лимит памяти модели в ГБ (например 20); auto — без лимита (быстрее)
+  locopus context [N[K|M]] окно контекста сессии: например 120K или 1M (до 1 048 576 токенов)
+  locopus update-claude    обновить Claude Code (в локальном режиме сам он не обновляется — специально)
+  locopus doctor           полная проверка: всё ли на месте

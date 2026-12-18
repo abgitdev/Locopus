@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>context.active</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Server confirmed %#@tokens@</string>
+		<key>tokens</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ token</string>
+			<key>other</key>
+			<string>%2$@ tokens</string>
+		</dict>
+	</dict>
+	<key>context.client</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Claude Code gets a window of %#@tokens@. Change the size here for the next session.</string>
+		<key>tokens</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ token</string>
+			<key>other</key>
+			<string>%2$@ tokens</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

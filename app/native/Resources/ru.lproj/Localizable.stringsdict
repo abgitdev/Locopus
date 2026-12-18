@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>context.active</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Сервер подтвердил %#@tokens@</string>
+		<key>tokens</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ токен</string>
+			<key>few</key>
+			<string>%2$@ токена</string>
+			<key>many</key>
+			<string>%2$@ токенов</string>
+			<key>other</key>
+			<string>%2$@ токена</string>
+		</dict>
+	</dict>
+	<key>context.client</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Claude Code получает окно размером в %#@tokens@. Здесь можно изменить размер для следующего сеанса.</string>
+		<key>tokens</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ токен</string>
+			<key>few</key>
+			<string>%2$@ токена</string>
+			<key>many</key>
+			<string>%2$@ токенов</string>
+			<key>other</key>
+			<string>%2$@ токена</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
