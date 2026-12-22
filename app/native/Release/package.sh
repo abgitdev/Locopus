@@ -20,7 +20,7 @@ detach() { if [ "$mounted" = 1 ]; then hdiutil detach "$work/mount"; mounted=0; 
 trap detach EXIT
 "$root/build.sh" --launcher "$work/image"
 ln -s /Applications "$work/image/Applications"
-hdiutil create -quiet -srcfolder "$work/image" -volname "Locopus $LOCOPUS_VERSION" -format UDZO -fs HFS+ "$image"
+hdiutil create -quiet -srcfolder "$work/image" -volname "Locopus $LOCOPUS_VERSION" -format UDZO -imagekey zlib-level=9 -fs HFS+ "$image"
 hdiutil verify "$image" > "$work/verify.log"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mount" "$image"
 mounted=1

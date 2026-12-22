@@ -48,6 +48,9 @@ xcuserdata/
 *.dSYM/
 *.jsonl.*
 
-# Local development checks
-/tests/
-/app/native/Tests/
+# Checks that need a finished release
+/app/native/Tests/OfflineRelease.swift
+/app/native/Tests/Render.swift
+/app/native/Tests/Updates.swift
+/app/native/Tests/portable.sh
+/app/native/Tests/release.sh

@@ -27,7 +27,7 @@ locopus_live_engine_fields() {
     $fields{runningVision} = $vision if JSON::PP::is_bool($vision);
     $fields{effectiveContext} = $context + 0 if defined($context) && $context =~ /\A[1-9][0-9]{0,8}\z/;
     print encode_json(\%fields);
-  ' -- "$route" "${QWEN4_MODEL_ID:-local/qwen4}"
+  ' -- "$route" "$(qwen4_model_id "$(qwen4_served_model)")"
 }
 
 locopus_desktop_fields() {
@@ -79,9 +79,11 @@ locopus_desktop_fields() {
   kind="$(qwen4_mtp_kind)"
   printf ',"mtpKind":"%s","llamaAvailable":%s,"splashAvailable":%s,"splashSupported":%s,"autostopMinutes":"%s"' \
     "$kind" "$llama_available" "$splash_available" "$splash_supported" "$QWEN4_AUTOSTOP_MINUTES"
-  qwen4_draft_ok "$QWEN4_DRAFT_DIR" && draft=true
+  qwen4_active_draft_ok && draft=true
+  if [ -d "$QWEN4_MODEL_PATH" ] && [ "$(qwen4_model_family)" = muse ]; then printf ',"omlxDFlash":%s' "$draft"; fi
   case "$kind" in embedded|external) mtp=true ;; esac
-  if [ -n "$projector" ]; then vision=true; fi
+  if [ -n "$projector" ]; then vision=true
+  elif [ -f "$QWEN4_MODEL_PATH" ] && qwen4_projector_unread; then printf ',"visionUnread":true'; fi
   for file in "$QWEN4_HOME"/clients/*; do
     [ -s "$file" ] && [[ ${file##*/} =~ ^[1-9][0-9]*$ ]] || continue
     locopus_window_process "${file##*/}" || continue
@@ -98,6 +100,9 @@ locopus_desktop_fields() {
   done
   printf ',"folders":[%s],"sessions":[%s],"rssKB":%s,"draft":%s,"mtp":%s,"vision":%s' \
     "$folders" "$sessions" "$rss" "$draft" "$mtp" "$vision"
+  printf ',"highPriority":%s' "$(if [ "$QWEN4_HIGH_PRIORITY" = 1 ]; then echo true; else echo false; fi)"
+  printf ',"family":%s' "$(_locopus_json_string "$(qwen4_family_name)")"
+  qwen4_splash_fits || printf ',"splashModel":false'
   printf ',"permission":"%s","context":"%s","limit":"%s","mlx":%s' \
     "$QWEN4_PERMISSION_MODE" "$QWEN4_MAX_CONTEXT" "${QWEN4_MEMORY_LIMIT_GB:-auto}" \
     "$(if [ -d "$QWEN4_MODEL_PATH" ]; then echo true; else echo false; fi)"
@@ -121,7 +126,7 @@ locopus_restore() {
   [ -z "$(qwen4_port_owner "$port")" ] || return 1
   case "$engine" in
     omlx) [ -d "$QWEN4_MODEL_PATH" ] && qwen4_omlx_bin >/dev/null || return 1 ;;
-    splash) qwen4_splash_supported || return 1 ;;
+    splash) qwen4_splash_supported && qwen4_splash_fits || return 1 ;;
     llama|mtp)
       [ -f "$QWEN4_MODEL_PATH" ] && [ -n "$(qwen4_llama_bin)" ] || return 1
       [ "$engine" = llama ] || qwen4_can_mtp || return 1 ;;
@@ -129,7 +134,11 @@ locopus_restore() {
   esac
   case "$mode" in inherit|default|plan|acceptEdits|auto) ;; *) return 1 ;; esac
   [ -n "$context" ] && qwen4_ctx_tokens "$context" >/dev/null || return 1
-  case "$limit" in auto) limit="" ;; 1[2-9]|2[0-8]) ;; *) return 1 ;; esac
+  case "$limit" in
+    auto) limit="" ;;
+    [1-9][0-9]|[1-9][0-9][0-9]) [ "$limit" -ge 12 ] && [ "$limit" -le "$(qwen4_memory_max)" ] || return 1 ;;
+    *) return 1 ;;
+  esac
   for folder in "$@"; do [[ $folder == /* && $folder != *$'\n'* ]] || return 1; done
   [ -f "$QWEN4_CONFIG" ] && [ ! -L "$QWEN4_CONFIG" ] && [ ! -L "$QWEN4_RECENT" ] || return 1
   tmp="$(mktemp -d "$QWEN4_HOME/restore.XXXXXX")" || return 1

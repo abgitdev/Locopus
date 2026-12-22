@@ -1,8 +1,13 @@
-# The status panel polls repeatedly. Reuse the probe while all shards are unchanged.
+# The status panel polls repeatedly. Reuse the probe while all model files are unchanged.
 qwen4_has_embedded_mtp() {
   local model="$1" stamp="" cached result=1 tmp part file="${QWEN4_HOME:-}/mtp-gguf-v3.cache"
-  [ -f "$model" ] && [ -r "$model" ] || return 2
+  [ -r "$model" ] || return 2
   local parts=("$model")
+  if [ -d "$model" ]; then
+    for part in "$model/model.safetensors.index.json" "$model"/*.safetensors; do
+      [ -f "$part" ] && parts+=("$part")
+    done
+  fi
   case "$model" in
     *-00001-of-[0-9][0-9][0-9][0-9][0-9].gguf)
       for part in "${model%-00001-of-*}"-?????-of-"${model##*-of-}"; do
@@ -17,10 +22,13 @@ qwen4_has_embedded_mtp() {
     fi
     result=1
   fi
-  for part in "${parts[@]}"; do
-    if qwen4_probe_embedded_mtp "$part"; then result=0; break
-    elif [ "$?" = 2 ]; then result=2; fi
-  done
+  if [ -d "$model" ]; then qwen4_probe_mlx_mtp "$model"; result=$?
+  else
+    for part in "${parts[@]}"; do
+      if qwen4_probe_embedded_mtp "$part"; then result=0; break
+      elif [ "$?" = 2 ]; then result=2; fi
+    done
+  fi
   if [ -n "$stamp" ] && [ "$stamp" = "$(stat -Lf '%d:%i:%z:%.9Fm:%.9Fc' "${parts[@]}" 2>/dev/null)" ] &&
      tmp="$(mktemp "$file.XXXXXX" 2>/dev/null)"; then
     if ! { printf '%s|%s\n' "${stamp//$'\n'/,}" "$result" > "$tmp" && mv -f "$tmp" "$file"; }; then
@@ -134,7 +142,7 @@ qwen4_probe_mlx_mtp() {
 qwen4_mtp_kind() {
   local result
   if [ -d "$QWEN4_MODEL_PATH" ]; then
-    if qwen4_probe_mlx_mtp "$QWEN4_MODEL_PATH"; then printf 'mlx'
+    if qwen4_has_embedded_mtp "$QWEN4_MODEL_PATH"; then printf 'mlx'
     elif [ "$?" = 1 ]; then printf 'none'
     else printf 'unknown'; fi
   elif [ -f "$QWEN4_MODEL_PATH" ]; then

@@ -79,6 +79,8 @@ qwen4_default_draft_dir() {
 qwen4_defaults() {
   QWEN4_MODEL_PATH=""  # First GGUF shard or the MLX weights directory.
   QWEN4_DRAFT_DIR="$(qwen4_default_draft_dir)"
+  QWEN4_MUSE_DRAFT_DIR=""  # Muse Glimmer's draft; blank looks beside the model.
+  QWEN4_INKLING_DRAFT_DIR=""  # Inkling 2's draft; blank looks beside the model.
   QWEN4_FILE_RECORDS=""  # Size and SHA-256 records of installed auxiliary files.
   QWEN4_MODEL_ID="local/qwen4"  # Splash uses the owner/name format.
   QWEN4_PORT="8000"
@@ -102,9 +104,10 @@ qwen4_defaults() {
   QWEN4_SPLASH_EXTRA_ARGS=""
   QWEN4_LLAMA_EXTRA_ARGS=""
   QWEN4_START_TIMEOUT="3600"
+  QWEN4_HIGH_PRIORITY=""  # 1 asks macOS to schedule the engine as a foreground app.
 }
 
-QWEN4_CONFIG_KEYS="QWEN4_MODEL_PATH QWEN4_DRAFT_DIR QWEN4_MODEL_ID QWEN4_PORT QWEN4_API_KEY QWEN4_MAX_CONTEXT \
+QWEN4_CONFIG_KEYS="QWEN4_MODEL_PATH QWEN4_DRAFT_DIR QWEN4_MUSE_DRAFT_DIR QWEN4_INKLING_DRAFT_DIR QWEN4_HIGH_PRIORITY QWEN4_MODEL_ID QWEN4_PORT QWEN4_API_KEY QWEN4_MAX_CONTEXT \
 QWEN4_MAX_CONCURRENT QWEN4_IDLE_RELEASE QWEN4_MAX_MEMORY QWEN4_MAX_CACHE_DISK QWEN4_ALLOW_WEBFETCH \
 QWEN4_SPLASH_EXTRA_ARGS QWEN4_START_TIMEOUT QWEN4_ENGINE QWEN4_OMLX_MTP QWEN4_OMLX_CONCURRENT QWEN4_OMLX_TRUST QWEN4_MTP_PATH QWEN4_LLAMA_EXTRA_ARGS QWEN4_AUTOSTOP_MINUTES QWEN4_MMPROJ_PATH QWEN4_MEMORY_LIMIT_GB QWEN4_PERMISSION_MODE QWEN4_INSTALLED_PROGRAMS QWEN4_FILE_RECORDS"
 
@@ -133,6 +136,7 @@ qwen4_load_config() {
   case "$QWEN4_START_TIMEOUT" in ''|*[!0-9]*) QWEN4_START_TIMEOUT="3600" ;; esac
   qwen4_valid_omlx_mtp "$QWEN4_OMLX_MTP" || QWEN4_OMLX_MTP=auto
   [[ "$QWEN4_OMLX_CONCURRENT" =~ ^[1-8]$ ]] || QWEN4_OMLX_CONCURRENT="1"
+  [ "$QWEN4_HIGH_PRIORITY" = 1 ] || QWEN4_HIGH_PRIORITY=""
   case "$QWEN4_ENGINE" in splash|omlx|llama|mtp) ;; *) QWEN4_ENGINE="splash" ;; esac
   # Validate values before using them in arithmetic or as engine options.
   qwen4_ctx_tokens >/dev/null || QWEN4_MAX_CONTEXT="120K"
@@ -140,7 +144,7 @@ qwen4_load_config() {
   [[ "$QWEN4_AUTOSTOP_MINUTES" =~ ^[0-9]+$ ]] || QWEN4_AUTOSTOP_MINUTES="2"
   [[ "$QWEN4_IDLE_RELEASE" =~ ^(off|[0-9]+[smh]?)$ ]] || QWEN4_IDLE_RELEASE="30m"
   [[ "$QWEN4_MAX_MEMORY" =~ ^([0-9]+[KkMmGg]?)?$ ]] || QWEN4_MAX_MEMORY=""
-  [[ "$QWEN4_MEMORY_LIMIT_GB" =~ ^([1-9][0-9]?)?$ ]] || QWEN4_MEMORY_LIMIT_GB=""
+  [[ "$QWEN4_MEMORY_LIMIT_GB" =~ ^([1-9][0-9]{0,2})?$ ]] || QWEN4_MEMORY_LIMIT_GB=""
   case "$QWEN4_PERMISSION_MODE" in inherit|default|acceptEdits|plan|auto|bypassPermissions) ;; *) QWEN4_PERMISSION_MODE="default" ;; esac
   [[ "$QWEN4_MAX_CACHE_DISK" =~ ^([0-9]+[KkMmGg]?)?$ ]] || QWEN4_MAX_CACHE_DISK=""
   [[ "$QWEN4_MODEL_ID" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || QWEN4_MODEL_ID="local/qwen4"
@@ -193,7 +197,7 @@ qwen4_owned_files() {
     path="${record#* }"; path="${path//%7C/|}"; path="${path//%25/%}"
     case "$path" in "$QWEN4_HOME"/*) continue ;; esac
     case "$path" in
-      "$HOME/Models/DFlash2"|*/Qwen4-35B-A3B-DFlash2|*/mmproj-Qwen4-35B-A3B-F16.gguf)
+      "$HOME/Models/DFlash2"|*/Qwen4-35B-A3B-DFlash2|*/mmproj-Qwen4-35B-A3B-F16.gguf|*/Muse-Glimmer-1.5-30B-INT4-assistant|*/Inkling-2-Mini-DFlash2)
         printf '%s|%s\n' "${record%% *}" "$path" ;;
     esac
   done
@@ -298,6 +302,8 @@ qwen4_volume_of() {
 qwen4_mlx_model_ok() {
   local dir="$1" weights
   [ -d "$dir" ] && [ -f "$dir/config.json" ] || return 1
+  # A DFlash2 draft has the same two files. A GGUF model can lie beside it.
+  ! /usr/bin/grep -q '"DFlash2DraftModel"' "$dir/config.json" 2>/dev/null || return 1
   for weights in "$dir"/*.safetensors; do
     [ -f "$weights" ] && [ -s "$weights" ] && return 0
   done
@@ -316,7 +322,7 @@ qwen4_check_model() {
 qwen4_model_problem_text() {
   local vol; vol="$(qwen4_volume_of "$QWEN4_MODEL_PATH")"
   case "$1" in
-    2) locopus_printf 'Connect the drive named %s. It contains the Qwen4 model.' "$vol" ;;
+    2) locopus_printf 'Connect the drive named %s. It contains the model.' "$vol" ;;
     3)
       case "$QWEN4_MODEL_PATH" in *.[Gg][Gg][Uu][Ff]) locopus_printf 'The model file was not found:\n' ;; *) locopus_printf 'The MLX weights folder was not found:\n' ;; esac
       locopus_printf '%s\nCheck the path in Model and engine in Locopus Settings.' "$QWEN4_MODEL_PATH" ;;
@@ -356,6 +362,37 @@ qwen4_port_owner() {
     *) name="$(basename "$(ps -p "$pid" -o comm= 2>/dev/null)")" ;;
   esac
   printf '%s (pid %s)' "${name:-$(locopus_text 'unknown program')}" "$pid"
+}
+
+# This Mac's memory in GB.
+qwen4_ram_gb() {
+  printf '%s' "${QWEN4_TEST_MEM_GB:-$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))}"
+}
+
+# Memory limits run from 12 GB to the Mac's memory minus 4 GB for macOS.
+qwen4_memory_max() {
+  local gb; gb="$(qwen4_ram_gb)"
+  printf '%s' $(( gb > 16 ? gb - 4 : 12 ))
+}
+
+# The first free port from 8000 to 8099.
+qwen4_free_port() {
+  local p
+  for ((p = 8000; p < 8100; p++)); do
+    [ -n "$(qwen4_port_owner "$p")" ] || { printf '%s' "$p"; return 0; }
+  done
+  return 1
+}
+
+# The oMLX app starts its own server, on port 8000 by default, when it opens (oMLX Settings >
+# Server > "Automatically start server on launch"). 0 when that server holds the port.
+qwen4_port_omlx_app() {
+  local pid parent
+  pid="$(lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | head -1)"
+  [ -n "$pid" ] || return 1
+  parent="$(ps -p "$pid" -o ppid= 2>/dev/null | tr -d ' ')"
+  [[ "$parent" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$(ps -p "$parent" -o comm= 2>/dev/null)" = */oMLX.app/Contents/MacOS/oMLX ]]
 }
 
 qwen4_now() { date +%s; }

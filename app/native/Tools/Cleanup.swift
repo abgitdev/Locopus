@@ -1,7 +1,6 @@
 import Foundation
 import CryptoKit
 
-
 // The caller has already verified the bundle, product paths and idle state.
 let fm = FileManager.default
 let args = CommandLine.arguments
@@ -48,22 +47,23 @@ func matchesFile(_ url: URL, _ fingerprint: Substring) throws -> Bool {
 
 func matchesAuxiliary(_ url: URL, _ fingerprint: Substring) throws -> Bool {
     guard url.resolvingSymlinksInPath().path == url.path else { return false }
+    var names = ["config.json", "model.safetensors"]
     switch url.lastPathComponent {
-    case "Qwen4-35B-A3B-DFlash2", "DFlash2":
-        if url.lastPathComponent == "DFlash2", url.path != home.appendingPathComponent("Models/DFlash2").path {
-            return false
-        }
-        let names = ["config.json", "model.safetensors"]
-        let hashes = fingerprint.split(separator: ",")
-        guard hashes.count == names.count,
-            Set(try fm.contentsOfDirectory(atPath: url.path)) == Set(names) else { return false }
-        return try zip(names, hashes).allSatisfy { name, hash in
-            try matchesFile(url.appendingPathComponent(name), hash)
-        }
+    case "Qwen4-35B-A3B-DFlash2", "Inkling-2-Mini-DFlash2": break
+    case "DFlash2":
+        guard url.path == home.appendingPathComponent("Models/DFlash2").path else { return false }
+    case "Muse-Glimmer-1.5-30B-INT4-assistant":
+        names += ["model.safetensors.index.json", "packed_quant_config.json"]
     case "mmproj-Qwen4-35B-A3B-F16.gguf":
         return try matchesFile(url, fingerprint)
     default:
         return false
+    }
+    let hashes = fingerprint.split(separator: ",")
+    guard hashes.count == names.count,
+        Set(try fm.contentsOfDirectory(atPath: url.path)) == Set(names) else { return false }
+    return try zip(names, hashes).allSatisfy { name, hash in
+        try matchesFile(url.appendingPathComponent(name), hash)
     }
 }
 

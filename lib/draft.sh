@@ -31,6 +31,20 @@ qwen4_copy_legacy_draft() (
   trap - EXIT
 )
 
+# Setup searches every drive. A model change looks only in the folders around the model, to stay quick.
+qwen4_nearby_draft() {
+  local name="$1" check="$2" parent base dir
+  parent="$(dirname "$QWEN4_MODEL_PATH")"
+  for base in "$parent" "$(dirname "$parent")"; do
+    # Never walk all drives or the home folder: macOS would ask for access to Documents and others.
+    case "$base" in /|/Volumes|/Users|"$HOME") continue ;; esac
+    for dir in "$base/$name" "$base"/*/"$name"; do
+      "$check" "$dir" && { printf '%s' "$dir"; return 0; }
+    done
+  done
+  return 1
+}
+
 # Only setup and model selection may migrate files. Status probes stay read-only.
 qwen4_prepare_draft() {
   local shared source record
@@ -41,6 +55,9 @@ qwen4_prepare_draft() {
     case "$source" in */Qwen4-35B-A3B-DFlash2) ;; *) return 0 ;; esac
   else
     source="$(qwen4_store_dir)/Qwen4-35B-A3B-DFlash2"
+    if ! qwen4_draft_ok "$source" && ! qwen4_draft_ok "$shared" && qwen4_is_qwen4; then
+      source="$(qwen4_nearby_draft Qwen4-35B-A3B-DFlash2 qwen4_draft_ok)"
+    fi
   fi
   if ! qwen4_draft_ok "$shared" && qwen4_draft_ok "$source"; then
     if qwen4_copy_legacy_draft "$source" "$shared"; then
@@ -163,3 +180,284 @@ qwen4_prepare_tokenizer() (
   fi
   qwen4_log "Splash tokenizer-compat: verified $QWEN4_TOKENIZER_REV"
 )
+
+# Muse Glimmer 1.5 and Inkling 2 Mini have their own Splash drafts (Splash install/families.py);
+# Qwen4 models keep the DFlash2 draft above. Muse's packed INT4 assistant needs Splash 1.9.1.
+# Sets the draft of the model's family; 1 when the family has none of its own.
+qwen4_family_draft() {
+  qwen4_family_compute "$@"
+  case "$QWEN4_FAMILY_VALUE" in
+    muse)
+      QWEN4_FD_REPO=meta-models/Muse-Glimmer-1.5-30B-INT4-assistant QWEN4_FD_COMMIT=1966a87abdb368b106ae19d1382667ecf6d0b928
+      QWEN4_FD_NAME=Muse-Glimmer-1.5-30B-INT4-assistant QWEN4_FD_SPLASH_MIN=1.9.1 QWEN4_FD_KEY=QWEN4_MUSE_DRAFT_DIR ;;
+    inkling)
+      QWEN4_FD_REPO=incoai/Inkling-2-Mini-DFlash2 QWEN4_FD_COMMIT=4f9088ea66c21f2b99ed657d1941c306b03e84d2
+      QWEN4_FD_NAME=Inkling-2-Mini-DFlash2 QWEN4_FD_SPLASH_MIN="" QWEN4_FD_KEY=QWEN4_INKLING_DRAFT_DIR ;;
+    *) return 1 ;;
+  esac
+}
+qwen4_family_draft_manifest() {
+  qwen4_family_draft || return 1
+  case "$QWEN4_FD_NAME" in
+    Muse-*) cat <<'FILES'
+f513e471699003d152b5bebebe8c79eae13847deb014818500339fa0d6b6cf34 1356 config.json
+65247c973f2469b9766c89d3792a57f58977aef0231b0509dab86810ba5d962e 1750416504 model.safetensors
+7878963f57d684a9d35d4f8685e4af302aa9bdbf9f814bc0b403348ee5af37a4 10047 model.safetensors.index.json
+825d068c2cc2506fb5ad0335a963bf6013ee655392c0dea5016e8aa65359714d 1503 packed_quant_config.json
+FILES
+      ;;
+    Inkling-*) cat <<'FILES'
+d094e435eb939e01fca6297f637c5af35e3da4b552f8e1ab0a181cd278a1cefa 1311 config.json
+217980ab00d116693fa5946df7bbfd967caf5fac1f529afd541fbd470ddb54ee 989975616 model.safetensors
+FILES
+      ;;
+  esac
+}
+# Its size for messages, in GB with the shell language's decimal separator.
+qwen4_family_draft_gb() {
+  qwen4_family_draft_manifest | awk -v ru="${LOCOPUS_SHELL_LANGUAGE:-}" \
+    '{ s += $2 } END { v = sprintf("%.1f", s / 1e9); if (ru == "ru") sub(/\./, ",", v); print v }'
+}
+
+# Print a string value from a GGUF header without reading weights.
+qwen4_gguf_string() {
+  /usr/bin/perl -e '
+    use strict;
+    my ($file, $wanted) = @ARGV;
+    open my $fh, "<:raw", $file or exit 2;
+    my $end = -s $fh;
+    my $offset = 0;
+    sub take {
+      my ($n) = @_;
+      exit 2 if $n > $end - $offset;
+      $offset += $n;
+      read($fh, my $b, $n) == $n or exit 2;
+      return $b;
+    }
+    sub skip {
+      my ($n) = @_;
+      if ($n <= 4096) { take($n); return }
+      exit 2 if $n > $end - $offset;
+      $offset += $n;
+      seek($fh, $offset, 0) or exit 2;
+    }
+    sub u32 { unpack "V", take(4) }
+    sub u64 { unpack "Q<", take(8) }
+    take(4) eq "GGUF" or exit 2;
+    my $version = u32();
+    exit 2 unless $version == 2 || $version == 3;
+    u64();
+    my $count = u64();
+    my @sizes = (1,1,2,2,4,4,4,1,0,0,8,8,8);
+    while ($count-- > 0) {
+      my $length = u64();
+      exit 2 if $length == 0 || $length > 65535;
+      my $key = take($length);
+      my $type = u32();
+      if ($type == 8) {
+        my $size = u64();
+        if ($key eq $wanted) {
+          exit 2 if $size > 4096;
+          print take($size);
+          exit 0;
+        }
+        skip($size);
+        next;
+      }
+      my $items = 1;
+      if ($type == 9) {
+        $type = u32(); $items = u64();
+        if ($type == 8) {
+          exit 2 if $items > int(($end - $offset) / 8);
+          while ($items-- > 0) { skip(u64()) }
+          next;
+        }
+      }
+      exit 2 unless $sizes[$type] && $items <= int(($end - $offset) / $sizes[$type]);
+      skip($sizes[$type] * $items);
+    }
+    exit 1;
+  ' "$1" "$2" 2>/dev/null
+}
+
+qwen4_mlx_model_type() {
+  /usr/bin/perl -MJSON::PP -e '
+    open my $fh, "<:raw", "$ARGV[0]/config.json" or exit 2;
+    exit 2 if -s $fh > 1024 * 1024;
+    local $/;
+    my $config = eval { decode_json(scalar <$fh>) } or exit 2;
+    my $type = $config->{model_type} // "";
+    $type = $config->{text_config}{model_type} // $type
+      if $type !~ /^muse/ && ref($config->{text_config}) eq "HASH";
+    print $type;
+  ' "$1" 2>/dev/null
+}
+
+# muse for Muse Glimmer, inkling for Inkling 2, qwen4 or other, by architecture (or name while the drive is away).
+# The result is kept per model path in the calling shell; command substitutions recompute it.
+qwen4_family_compute() {
+  local model="${1:-$QWEN4_MODEL_PATH}" value="" name
+  [ "$model" = "${QWEN4_FAMILY_MODEL-}" ] && [ -n "${QWEN4_FAMILY_VALUE-}" ] && return 0
+  if [ -d "$model" ]; then value="$(qwen4_mlx_model_type "$model")"
+  elif [ -f "$model" ]; then value="$(qwen4_gguf_string "$model" general.architecture)"
+  fi
+  case "$value" in
+    muse_glimmer*|muse-glimmer*) value=muse ;;
+    inkling2*) value=inkling ;;
+    '')
+      name="$(printf '%s' "${model##*/}" | tr '[:upper:]' '[:lower:]')"
+      case "$name" in
+        *muse*glimmer*) value=muse ;; *inkling*) value=inkling ;; *qwen4*) value=qwen4 ;;
+        *) if [ -z "$model" ] || [ -e "$model" ]; then value=qwen4; else value=other; fi ;;
+      esac ;;
+    qwen4*) value=qwen4 ;;
+    *) value=other ;;
+  esac
+  QWEN4_FAMILY_MODEL="$model"; QWEN4_FAMILY_VALUE="$value"
+}
+qwen4_model_family() { qwen4_family_compute "$@"; printf '%s' "$QWEN4_FAMILY_VALUE"; }
+qwen4_is_qwen4() { qwen4_family_compute "$@"; [ "$QWEN4_FAMILY_VALUE" = qwen4 ]; }
+qwen4_family_name() {
+  qwen4_family_compute "${1:-$(qwen4_served_model)}"
+  case "$QWEN4_FAMILY_VALUE" in
+    muse) printf 'Muse Glimmer' ;; inkling) printf 'Inkling 2' ;; qwen4) printf 'Qwen4' ;;
+    # Any other model goes by its file or folder name. In the Hugging Face cache the folder is a commit number.
+    *) printf '%s' "$QWEN4_FAMILY_MODEL" |
+         sed -E 's#/snapshots/[0-9a-f]+$##; s#.*/##; s/^models--.+--//; s/\.[Gg][Gg][Uu][Ff]$//; s/-[0-9]{5}-of-[0-9]{5}$//' ;;
+  esac
+}
+# Splash needs a draft made for the model, and Locopus knows drafts for the named families only.
+# A model on a disconnected drive cannot be judged.
+QWEN4_NO_SPLASH_TEXT='Locopus has no DFlash2 for this model yet, so Splash cannot run it. Choose oMLX for MLX or llama.cpp for GGUF.'
+qwen4_splash_fits() { [ "$(qwen4_model_family "$@")" != other ] || [ ! -e "${1:-$QWEN4_MODEL_PATH}" ]; }
+
+# The model the engine serves, or the configured one while none was started.
+qwen4_served_model() {
+  local model; model="$(cat "$QWEN4_HOME/server.model" 2>/dev/null)"
+  printf '%s' "${model:-$QWEN4_MODEL_PATH}"
+}
+
+# The API name of a model: every family but Qwen4 gets its own unless the name was customized.
+qwen4_model_id() {
+  qwen4_family_compute "$@"
+  case "$QWEN4_MODEL_ID:$QWEN4_FAMILY_VALUE" in
+    local/qwen4:muse) printf 'local/muse-glimmer' ;;
+    local/qwen4:inkling) printf 'local/inkling-2' ;;
+    local/qwen4:other)
+      printf 'local/%s' "$(qwen4_family_name "${1:-$QWEN4_MODEL_PATH}" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
+        LC_ALL=C tr -cs 'a-z0-9._-' - | cut -c1-64)" ;;
+    *) printf '%s' "$QWEN4_MODEL_ID" ;;
+  esac
+}
+
+# Check sizes always, hashes only with "full": status polling stays cheap.
+qwen4_family_draft_ok() {
+  local dir="$1" check="${2:-quick}" files
+  [ -n "$dir" ] && [ -d "$dir" ] && files="$(qwen4_family_draft_manifest)" || return 1
+  printf '%s\n' "$files" | /usr/bin/perl -MDigest::SHA -e '
+    my ($dir, $mode) = @ARGV;
+    while (<STDIN>) {
+      my ($hash, $size, $name) = split;
+      my $path = "$dir/$name";
+      exit 1 unless -f $path && ! -l $path && -s _ == $size;
+      if ($mode eq "full") {
+        open my $fh, "<", $path or exit 1;
+        exit 1 unless Digest::SHA->new(256)->addfile($fh)->hexdigest eq $hash;
+      }
+    }
+    exit 0;
+  ' -- "$dir" "$check"
+}
+
+# The draft lives beside the model, where large files already are.
+qwen4_family_default_draft_dir() {
+  qwen4_family_draft || return 1
+  if [ -n "${QWEN4_STORE:-}" ]; then printf '%s/%s' "$QWEN4_STORE" "$QWEN4_FD_NAME"
+  elif [ -n "$QWEN4_MODEL_PATH" ]; then printf '%s/%s' "$(dirname "$QWEN4_MODEL_PATH")" "$QWEN4_FD_NAME"
+  else printf '%s/Models/%s' "$HOME" "$QWEN4_FD_NAME"; fi
+}
+
+qwen4_family_draft_dir() {
+  local dir saved
+  qwen4_family_draft || return 1
+  saved="${!QWEN4_FD_KEY:-}"
+  for dir in "$saved" "$(qwen4_family_default_draft_dir)" "$HOME/Models/$QWEN4_FD_NAME"; do
+    [ -n "$dir" ] && qwen4_family_draft_ok "$dir" && { printf '%s' "$dir"; return 0; }
+  done
+  printf '%s' "${saved:-$(qwen4_family_default_draft_dir)}"
+}
+
+qwen4_active_draft_dir() {
+  qwen4_family_draft_dir || printf '%s' "$QWEN4_DRAFT_DIR"
+}
+
+qwen4_active_draft_ok() {
+  if qwen4_family_draft; then qwen4_family_draft_ok "$(qwen4_family_draft_dir)"
+  else qwen4_draft_ok "$QWEN4_DRAFT_DIR"; fi
+}
+
+# 0 when the Splash in use is at least the given version.
+qwen4_splash_at_least() {
+  local bin version
+  bin="$(qwen4_splash_bin)" && [ -n "$bin" ] || return 1
+  version="$("$bin" --version 2>/dev/null | head -1)"
+  /usr/bin/perl -e '
+    my ($have, $need) = @ARGV;
+    $have =~ /(\d+(?:\.\d+)*)/ or exit 1;
+    my @a = split /\./, $1; my @b = split /\./, $need;
+    for my $i (0 .. 2) { my ($x, $y) = ($a[$i] // 0, $b[$i] // 0); exit 0 if $x > $y; exit 1 if $x < $y }
+    exit 0;
+  ' "$version" "$1"
+}
+
+# Fetch one verified file set into an empty directory; the large file resumes after an interruption.
+qwen4_family_draft_download() {
+  local dir="$1" base hash size name part
+  qwen4_family_draft || return 1
+  base="https://huggingface.co/$QWEN4_FD_REPO/resolve/$QWEN4_FD_COMMIT"
+  mkdir -p "$dir" || return 1
+  qwen4_log "$(printf 'draft: downloading %s@%s to %s' "$QWEN4_FD_REPO" "$QWEN4_FD_COMMIT" "$dir")"
+  while read -r hash size name; do
+    part="$dir/$name.part"
+    if [ "$size" -gt 1048576 ]; then
+      curl -q -fL --proto '=https' --retry 5 --retry-delay 3 -C - --progress-bar -o "$part" "$base/$name" ||
+        { qwen4_warn "$(locopus_text 'The draft model download was interrupted. Retry setup.')"; return 1; }
+      locopus_printf 'Checking the checksum…\n'
+    else
+      curl -q -fsSL --proto '=https' --retry 3 --max-time 60 --max-filesize "$size" -o "$part" "$base/$name" ||
+        { qwen4_warn "$(locopus_text 'Could not download the draft model. Check your connection and retry setup.')"; return 1; }
+    fi
+    if [ "$(stat -f %z "$part")" != "$size" ] || [ "$(/usr/bin/shasum -a 256 "$part" | awk '{print $1}')" != "$hash" ]; then
+      rm -f "$part"
+      qwen4_warn "$(locopus_text 'The draft model checksum did not match. Retry setup.')"
+      return 1
+    fi
+    mv "$part" "$dir/$name" || return 1
+  done < <(qwen4_family_draft_manifest)
+  qwen4_log 'draft: SHA-256 verified'
+}
+
+# A verified copy on this Mac or a connected drive saves the download.
+qwen4_find_family_draft() {
+  local roots=() v r rest dir out
+  qwen4_family_draft || return 1
+  if [ -n "${QWEN4_TEST_SEARCH_ROOTS:-}" ]; then
+    rest="$QWEN4_TEST_SEARCH_ROOTS:"
+    while [ -n "$rest" ]; do r="${rest%%:*}"; rest="${rest#*:}"; [ -n "$r" ] && roots+=("$r"); done
+  elif [ -z "${QWEN4_TEST_PATH:-}" ]; then
+    for r in Models Downloads Documents Desktop AI LLM; do [ -d "$HOME/$r" ] && roots+=("$HOME/$r"); done
+    for v in /Volumes/*; do
+      [ -d "$v" ] && [ ! -L "$v" ] || continue
+      case "${v#/Volumes/}" in "Macintosh HD"|"Macintosh HD - Data"|Recovery) continue ;; esac
+      roots+=("$v")
+    done
+  fi
+  [ "${#roots[@]}" -gt 0 ] || return 1
+  # Limit searches on slow network volumes to two minutes.
+  out="$(/usr/bin/perl -e 'alarm shift; exec @ARGV' 120 /usr/bin/find "${roots[@]}" -maxdepth 6 \
+    \( -name '.*' -prune \) -o \( -type d -name "$QWEN4_FD_NAME" -print -prune \) 2>/dev/null)"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && qwen4_family_draft_ok "$dir" && { printf '%s' "$dir"; return 0; }
+  done <<< "$out"
+  return 1
+}

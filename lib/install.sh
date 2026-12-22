@@ -16,6 +16,7 @@ export LOCOPUS_INSTALL=1
 . "$QWEN4_ROOT/lib/draft.sh"
 . "$QWEN4_ROOT/lib/server.sh"
 . "$QWEN4_ROOT/lib/session.sh"
+. "$QWEN4_ROOT/lib/engine-update.sh"
 
 if [ -n "${QWEN4_TEST_PATH:-}" ]; then PATH="$QWEN4_TEST_PATH"; fi
 export PATH QWEN4_HOME QWEN4_LOG_DIR
@@ -46,7 +47,7 @@ OPT_MODEL=""; OPT_APPS_DIR=""; OPT_DRAFT_DIR=""; OPT_OMLX_MTP=""; OPT_OMLX_TRUST
 usage() {
   locopus_shell_help Installer && return 0
   cat <<'EOF'
-Locopus setup — Claude Code running with a local Qwen4 model
+Locopus setup — Claude Code running with a local model
 
   --json --model PATH [--engine splash|omlx|llama|mtp]  install Locopus
   --check-mac-json   check Mac requirements without making changes
@@ -185,9 +186,7 @@ qwen4i_is_network() {
 # Record only programs installed by this installer for optional removal.
 qwen4i_mark_installed() {
   QWEN4I_NEW_PROGRAMS="$QWEN4I_NEW_PROGRAMS $1"
-  case " $QWEN4_INSTALLED_PROGRAMS " in *" $1 "*) return 0 ;; esac
-  QWEN4_INSTALLED_PROGRAMS="${QWEN4_INSTALLED_PROGRAMS:+$QWEN4_INSTALLED_PROGRAMS }$1"
-  qwen4_set_config QWEN4_INSTALLED_PROGRAMS "$QWEN4_INSTALLED_PROGRAMS"
+  locopus_mark_installed "$1"
 }
 
 # Step 1. Mac requirements
@@ -254,11 +253,9 @@ qwen4i_check_mac() {
   fi
 
   if [ "$1" = --check-mac-json ]; then
-    local omlx=false
-    qwen4_omlx_bin >/dev/null && omlx=true
-    printf '{"chip":%s,"version":%s,"gigabytes":%s,"checks":[%s,%s,%s,%s],"splashSupported":%s,"omlxAvailable":%s}\n' \
+    printf '{"chip":%s,"version":%s,"gigabytes":%s,"checks":[%s,%s,%s,%s],"splashSupported":%s}\n' \
       "$(_locopus_json_string "$chip")" "$(_locopus_json_string "$ver")" "$((10#$mem))" \
-      "$cpu_ok" "$chip_ok" "$os_ok" "$ram_ok" "$splash_supported" "$omlx" >&3
+      "$cpu_ok" "$chip_ok" "$os_ok" "$ram_ok" "$splash_supported" >&3
     return 0
   fi
   if [ "$hard" = 1 ]; then
@@ -267,7 +264,7 @@ qwen4i_check_mac() {
   [ "$fail" = 0 ] || qwen4_die "$(locopus_text 'Update macOS, then return to Locopus setup and select Retry.')"
   if [ "$OPT_ENGINE" = splash ] && [ "$splash_supported" = false ]; then
     QWEN4I_ERROR=SPLASH_HARDWARE
-    qwen4_die "$(locopus_text 'Splash requires Apple M3 or later. Choose GGUF and llama.cpp.')"
+    qwen4_die "$(locopus_text 'Splash requires Apple M3 or later. Choose oMLX for MLX or llama.cpp for GGUF.')"
   fi
 }
 
@@ -325,6 +322,7 @@ qwen4i_check_splash() {
     fi
     hash -r
     qwen4i_mark_installed splash
+    locopus_drop_downloads splash
     splash="$(qwen4_splash_bin)" || splash=""
     [ -n "$splash" ] || qwen4_die "$(locopus_text 'Homebrew finished but Splash could not be found. Retry setup.')"
   fi
@@ -353,6 +351,7 @@ qwen4i_check_llama() {
     llama="$(qwen4_llama_bin)" || llama=""
     [ -n "$llama" ] || qwen4_die "$(locopus_text 'Homebrew finished but llama-server could not be found.')"
     qwen4i_mark_installed llama
+    locopus_drop_downloads llama.cpp
   fi
   ver="$("$llama" --version 2>&1 < /dev/null | grep -m1 -i version | sed 's/^version: *//')"
   [ -n "$ver" ] || qwen4_die "$(locopus_text 'llama.cpp is installed but could not start.')"
@@ -369,7 +368,7 @@ qwen4i_check_claude() {
   if [ -z "$claude" ]; then
     qwen4i_info "$(locopus_text 'Running the official Claude Code installer. This usually takes about a minute.')"
     qwen4i_info "$(locopus_text 'The installer sets up the standard Claude Code app. Your existing sign-in stays in place.')"
-    qwen4i_info "$(locopus_text 'Locopus uses a separate Claude Code profile for Qwen4.')"
+    qwen4i_info "$(locopus_text 'Locopus uses a separate Claude Code profile for local models.')"
     installer="$QWEN4I_TMP/claude-installer.sh"
     response="$QWEN4I_TMP/claude-download.out"
     if ! qwen4i_run_quiet "Downloading the Claude Code installer" "$response" \
@@ -523,17 +522,23 @@ qwen4i_auxiliary_conflict() {
   qwen4_die "$(locopus_printf '%s already exists and could not be verified. Move it or choose another model location.' "${2##*/}")"
 }
 
+# Splash drafts for every model. oMLX needs the draft of Muse Glimmer only.
+qwen4i_wants_draft() {
+  [ "$OPT_ENGINE" = splash ] || { [ "$OPT_ENGINE" = omlx ] && [ "$(qwen4_model_family)" = muse ]; }
+}
+
 # Step 8. Draft model
 qwen4i_draft() {
   local dir record
   qwen4i_step "$(locopus_text 'Draft model for acceleration')"
-  [ "$OPT_ENGINE" = splash ] || return 0
-  if qwen4_needs_tokenizer; then
+  qwen4i_wants_draft || return 0
+  if [ "$OPT_ENGINE" = splash ] && qwen4_needs_tokenizer; then
     QWEN4I_ERROR=TOKENIZER
     qwen4i_run_quiet "$(locopus_text 'Preparing the Splash tokenizer')" "$QWEN4I_TMP/tokenizer.out" qwen4_prepare_tokenizer ||
       qwen4_die "$(locopus_text 'Could not download or verify the Splash tokenizer. Check your connection and retry setup.')"
     QWEN4I_ERROR=""
   fi
+  if qwen4_family_draft; then qwen4i_family_draft; return; fi
   if [ -n "$OPT_DRAFT_DIR" ]; then
     qwen4_set_config QWEN4_DRAFT_DIR "$OPT_DRAFT_DIR"
     QWEN4_DRAFT_DIR="$OPT_DRAFT_DIR"
@@ -570,6 +575,44 @@ qwen4i_draft() {
   qwen4i_ok "$(locopus_printf 'Verified and installed DFlash2 in %s.' "$(qwen4i_tilde "$dir")")"
 }
 
+# Muse Glimmer and Inkling: use a verified copy where it is, or download the pinned files beside the model.
+qwen4i_family_draft() {
+  local dir record hash size name family gb
+  qwen4_family_draft || return 0
+  family="$(qwen4_family_name "$QWEN4_MODEL_PATH")"
+  gb="$(qwen4_family_draft_gb)"
+  dir="$(qwen4_family_draft_dir)"
+  qwen4_family_draft_ok "$dir" full || { dir="$(qwen4_find_family_draft)" && qwen4_family_draft_ok "$dir" full; } || dir=""
+  if [ -n "$dir" ]; then
+    qwen4_set_config "$QWEN4_FD_KEY" "$dir" || qwen4_die "Could not save the draft installation record."
+    printf -v "$QWEN4_FD_KEY" '%s' "$dir"
+    qwen4i_ok "$(locopus_printf 'The %s draft model is already installed (%s).' "$family" "$(qwen4i_tilde "$dir")")"
+    return 0
+  fi
+  dir="$(qwen4_family_default_draft_dir)"
+  [ ! -e "$dir" ] && [ ! -L "$dir" ] || qwen4i_auxiliary_conflict DRAFT_CONFLICT "$dir"
+  mkdir -p "${dir%/*}" &&
+    QWEN4I_AUX_STAGE="$(mktemp -d "${dir%/*}/.locopus-draft.XXXXXX")" ||
+    qwen4_die "Could not prepare a temporary draft directory."
+  locopus_printf 'Downloading the %s draft model (about %s GB from Hugging Face).\n' "$family" "$gb"
+  if ! qwen4_family_draft_download "$QWEN4I_AUX_STAGE" || ! qwen4_family_draft_ok "$QWEN4I_AUX_STAGE" full; then
+    qwen4i_fail "$(locopus_text 'Could not download the draft model.')"
+    qwen4i_info "$(locopus_text 'Check your connection, then retry setup.')"
+    qwen4_die "$(locopus_text 'The draft model is missing.')"
+  fi
+  record=""
+  while read -r hash size name; do record="${record}${record:+,}$size:$hash"; done < <(qwen4_family_draft_manifest)
+  if ! qwen4_rename "$QWEN4I_AUX_STAGE" "$dir"; then
+    [ ! -e "$dir" ] && [ ! -L "$dir" ] || qwen4i_auxiliary_conflict DRAFT_CONFLICT "$dir"
+    qwen4_die "Could not install $QWEN4_FD_NAME."
+  fi
+  QWEN4I_AUX_STAGE=""
+  qwen4_add_file_record "$dir" "$record" && qwen4_set_config "$QWEN4_FD_KEY" "$dir" ||
+    qwen4_die "Could not save the draft installation record."
+  printf -v "$QWEN4_FD_KEY" '%s' "$dir"
+  qwen4i_ok "$(locopus_printf 'Verified and installed the %s draft in %s.' "$family" "$(qwen4i_tilde "$dir")")"
+}
+
 # Step 9. Credentials and settings
 qwen4i_key() {
   local key
@@ -580,13 +623,13 @@ qwen4i_key() {
     qwen4_set_config QWEN4_API_KEY "$key"
     QWEN4_API_KEY="$key"
     qwen4_log 'created a local access key'
-    qwen4i_ok "$(locopus_text 'Created a local key for Qwen4 access on this Mac.')"
+    qwen4i_ok "$(locopus_text 'Created a local access key on this Mac.')"
   else
     qwen4i_ok "$(locopus_text 'The local access key is already set.')"
   fi
   qwen4_log "$(printf 'separate Claude Code profile: %s' "$QWEN4_CLAUDE_CONFIG_DIR")"
   qwen4i_vision
-  qwen4i_ok "$(locopus_text 'Created a separate Claude Code profile for Qwen4.')"
+  qwen4i_ok "$(locopus_text 'Created a separate Claude Code profile for local models.')"
 }
 
 # Splash accepts F16 and BF16 vision projectors for GGUF.
@@ -596,6 +639,19 @@ qwen4i_vision() {
   if [ -d "$QWEN4_MODEL_PATH" ]; then
     [ "$OPT_ENGINE" != omlx ] || return 0
     qwen4i_ok "$(locopus_text 'Splash checks MLX image support when the model starts.')"
+    return 0
+  fi
+  # Only Qwen4 projectors are searched for and copied; other models use one beside them.
+  if ! qwen4_is_qwen4; then
+    found="$(qwen4_projector_path)"
+    if [ -n "$found" ]; then
+      qwen4_set_config QWEN4_MMPROJ_PATH "$found"
+      QWEN4_MMPROJ_PATH="$found"
+      qwen4_log "$(printf 'vision projector: %s' "$found")"
+      qwen4i_ok "$(locopus_text 'Found a vision projector. The engine checks image support at startup.')"
+    else
+      qwen4i_info "$(locopus_printf '%s runs as text only. For images, place its matching projector beside the model.' "$(qwen4_family_name "$QWEN4_MODEL_PATH")")"
+    fi
     return 0
   fi
   dst="$(qwen4_store_dir)/$name"
@@ -808,7 +864,7 @@ qwen4i_main() {
   OPT_ENGINE="${OPT_ENGINE:-splash}"
 
   locopus_printf '\nLocopus setup\n'
-  locopus_printf 'Locopus runs Claude Code with Qwen4 on this Mac.\n'
+  locopus_printf 'Locopus runs Claude Code with a local model on this Mac.\n'
   locopus_printf 'Setup checks this Mac, installs dependencies, finds the model and prepares the app.\n'
 
   qwen4_log "$(printf '===== setup starting; options: %s; project: %s; data: %s; logs: %s' "$*" "$QWEN4_ROOT" "$QWEN4_HOME" "$QWEN4_LOG_DIR")"
@@ -830,6 +886,9 @@ qwen4i_main() {
     QWEN4I_ERROR=MTP
     if [ -n "$QWEN4_MODEL_PATH" ] && [ "$OPT_MODEL" != "$QWEN4_MODEL_PATH" ]; then QWEN4_MTP_PATH=""; fi
     QWEN4_MODEL_PATH="$OPT_MODEL" qwen4_can_mtp || exit 1
+  elif [ "$OPT_ENGINE" = splash ] && ! qwen4_splash_fits "$OPT_MODEL"; then
+    QWEN4I_ERROR=ENGINE
+    qwen4_die "$(locopus_text "$QWEN4_NO_SPLASH_TEXT")"
   elif [ "$OPT_ENGINE" = llama ] && [ ! -f "$OPT_MODEL" ]; then
     QWEN4I_ERROR=ENGINE; exit 1
   fi
@@ -838,11 +897,15 @@ qwen4i_main() {
   if [ "$OPT_ENGINE" = omlx ]; then
     QWEN4I_PHASES[3]=omlx
     qwen4i_step oMLX
-    local omlx
-    omlx="$(qwen4_omlx_bin)" || qwen4_die "$(locopus_text 'Install oMLX in Applications.')"
+    local omlx missing=0
+    omlx="$(qwen4_omlx_bin)" || missing=1
+    if [ $missing = 1 ] || ! qwen4_omlx_ok "$omlx"; then
+      qwen4i_run_quiet "$(locopus_text 'Downloading and installing oMLX (about 400 MB)')" "$QWEN4I_TMP/omlx.out" locopus_install_omlx &&
+        omlx="$(qwen4_omlx_bin)" && qwen4_omlx_ok "$omlx" ||
+        qwen4_die "$(locopus_text 'Could not install oMLX. Check your connection and free space (about 3 GB), quit oMLX if it is open, then retry.')"
+      [ $missing = 0 ] || qwen4i_mark_installed omlx
+    fi
     QWEN4I_OMLX_VER="$("$omlx" --version 2>/dev/null | head -1)"
-    [ -n "$QWEN4I_OMLX_VER" ] && "$omlx" serve --help 2>/dev/null | grep -q -- '--headless' ||
-      qwen4_die "$(locopus_text 'Update oMLX and retry setup.')"
   else
     qwen4i_check_splash
   fi

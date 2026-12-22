@@ -5,7 +5,7 @@
 "upgrade.versions" = "Version %@ → %@";
 "upgrade.notes" = "What’s new";
 "upgrade.noNotes" = "This release has no description.";
-"upgrade.warning" = "Save your work and stop Qwen4. Locopus will reopen after the update.";
+"upgrade.warning" = "Save your work and stop the model. Locopus will reopen after the update.";
 "upgrade.current" = "Locopus is up to date";
 "upgrade.download" = "Downloading the update";
 "upgrade.verify" = "Checking signatures and files";
@@ -23,7 +23,7 @@
 "upgrade.error.offline" = "Could not connect to GitHub. Check your internet connection and retry.";
 "upgrade.error.unavailable" = "The release or its files are unavailable on GitHub. Try again later.";
 "upgrade.error.invalid" = "The version, signature or files failed verification. Your current version is unchanged.";
-"upgrade.error.busy" = "End your Claude Code sessions and stop Qwen4 in Status, then check again.";
+"upgrade.error.busy" = "End your Claude Code sessions and stop the model in Status, then check again.";
 "upgrade.error.installation" = "Make sure Locopus is in Applications and can be replaced.";
 "upgrade.error.noAccess" = "Could not write next to the app. Check folder permissions and free space.";
 "upgrade.error.rolledBack" = "The new version failed to start. The previous version has been restored.";
@@ -31,4 +31,4 @@
 "upgrade.error.download" = "Could not download release files. Check your internet connection and try again.";
 "upgrade.manual" = "Manual update available";
 "upgrade.openRelease" = "Open release on GitHub";
-"upgrade.manualHelp" = "Download the DMG and verify the checksum. End your sessions, stop Qwen4 and quit Locopus before replacing it in Applications.";
+"upgrade.manualHelp" = "Download the DMG and verify the checksum. End your sessions, stop the model and quit Locopus before replacing it in Applications.";

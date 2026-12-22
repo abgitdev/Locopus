@@ -102,7 +102,7 @@ qwen4_effective_context() {
         }
       };
       print $value if defined($value) && $value =~ /^[1-9][0-9]{0,8}$/;
-    ' -- "$path" "$QWEN4_MODEL_ID"
+    ' -- "$path" "$(qwen4_model_id "$(qwen4_served_model)")"
 }
 
 qwen4_session_context() {
@@ -139,6 +139,7 @@ qwen4_server_pid() {
   fi
 }
 
+# The caller may pass the port owner it already looked up.
 qwen4_server_state() {
   local pid code wrapper
   pid="$(qwen4_server_pid)"
@@ -156,8 +157,9 @@ qwen4_server_state() {
     esac
     return 0
   fi
-  if [ -n "$(qwen4_port_owner "$QWEN4_PORT")" ] || [ "$code" != "000" ]; then
-    echo foreign; return 0
+  if [ -n "${1-$(qwen4_port_owner "$QWEN4_PORT")}" ] || [ "$code" != "000" ]; then
+    # A start moves away from the oMLX app's own server (qwen4_server_start_locked).
+    qwen4_port_omlx_app "$QWEN4_PORT" || { echo foreign; return 0; }
   fi
   if [ ! -s "$QWEN4_EXITFILE" ]; then
     # The wrapper may still be recording a crash after the engine PID disappears.
@@ -228,7 +230,7 @@ qwen4_lock() {
       continue
     fi
     if [ "$i" -gt 300 ]; then  # Allow about one minute for other lifecycle operations.
-      locopus_printf 'Qwen4 is starting or stopping. Wait a moment and try again.\n' >&2
+      locopus_printf 'The model is starting or stopping. Wait a moment and try again.\n' >&2
       return $QWEN4_E_BUSY
     fi
     sleep 0.2
@@ -258,7 +260,7 @@ qwen4_preflight() {
   local rc missing
   if [ "$QWEN4_ENGINE" = omlx ]; then
     [ -d "$QWEN4_MODEL_PATH" ] || { echo "$(locopus_text 'Choose an MLX folder for oMLX.')" >&2; return $QWEN4_E_NOMODEL; }
-    qwen4_omlx_bin >/dev/null || { echo "$(locopus_text 'Install oMLX in Applications.')" >&2; return $QWEN4_E_NOOMLX; }
+    qwen4_omlx_bin >/dev/null || { echo "$(locopus_text 'oMLX is not installed. Choose it under Model and engine, and Locopus will install it.')" >&2; return $QWEN4_E_NOOMLX; }
     if qwen4_omlx_needs_code && ! qwen4_omlx_trusted; then
       echo "$(locopus_text 'This model needs Python code. Allow it in Model and engine only if you trust the source.')" >&2
       return $QWEN4_E_FAILED
@@ -270,7 +272,7 @@ qwen4_preflight() {
       return $QWEN4_E_NOLLAMA; }
   else
     qwen4_splash_supported || {
-      locopus_printf 'Splash requires Apple M3 or later. Choose GGUF and llama.cpp.\n' >&2
+      locopus_printf 'Splash requires Apple M3 or later. Choose oMLX for MLX or llama.cpp for GGUF.\n' >&2
       return $QWEN4_E_SPLASH_HARDWARE; }
     [ -n "$(qwen4_splash_bin)" ] || {
       locopus_printf 'Splash is missing. Open Locopus setup.\n' >&2
@@ -288,10 +290,22 @@ qwen4_preflight() {
     locopus_printf 'Model shards are missing:\n%s\nPut all shards in the same folder.\n' "$missing" >&2
     return $QWEN4_E_PARTS
   fi
-  if [ "$QWEN4_ENGINE" = mtp ]; then
+  if [ "$QWEN4_ENGINE" = splash ] && ! qwen4_splash_fits; then
+    echo "$(locopus_text "$QWEN4_NO_SPLASH_TEXT")" >&2
+    return $QWEN4_E_NODRAFT
+  elif [ "$QWEN4_ENGINE" = mtp ]; then
     qwen4_can_mtp || {
       locopus_printf 'No embedded or external MTP head was found. Choose plain llama.cpp or Splash.\n' >&2
       return $QWEN4_E_NOMTP; }
+  elif [ "$QWEN4_ENGINE" = splash ] && qwen4_family_draft; then
+    [ -z "$QWEN4_FD_SPLASH_MIN" ] || qwen4_splash_at_least "$QWEN4_FD_SPLASH_MIN" || {
+      locopus_printf '%s in Splash needs Splash %s or later. Update Splash in Updates and logs.\n' \
+        "$(qwen4_family_name "$QWEN4_MODEL_PATH")" "$QWEN4_FD_SPLASH_MIN" >&2
+      return $QWEN4_E_NOSPLASH; }
+    qwen4_family_draft_ok "$(qwen4_family_draft_dir)" || {
+      locopus_printf 'Splash requires the %s draft model.\nLocopus setup can download it (about %s GB).\n' \
+        "$(qwen4_family_name "$QWEN4_MODEL_PATH")" "$(qwen4_family_draft_gb)" >&2
+      return $QWEN4_E_NODRAFT; }
   elif [ "$QWEN4_ENGINE" = splash ]; then
     qwen4_draft_ok "$QWEN4_DRAFT_DIR" || {
       locopus_printf 'Splash requires the DFlash2 draft model.\nLocopus setup can download it (about 790 MB).\n' >&2
@@ -322,16 +336,39 @@ qwen4_safe_extra_args() {
   set +f
 }
 
+# llama.cpp stops at a projector type it does not know. Its library lists the types it reads.
+qwen4_llama_reads() {
+  local bin; bin="$(qwen4_llama_bin)"
+  [ -n "$bin" ] && bin="$(/usr/bin/perl -MCwd=abs_path -e 'print abs_path(shift) // ""' "$bin")" &&
+    LC_ALL=C grep -aqE "(^|[^a-z0-9.-])${1//./\\.}([^a-z0-9.-]|\$)" "${bin%/*}"/../lib/libmtmd.dylib "$bin" 2>/dev/null
+}
+
+# Homebrew still ships a llama.cpp without the picture format of Muse Glimmer 1.5.
+qwen4_projector_unread() {
+  qwen4_is_llama "$QWEN4_ENGINE" && [ "$(qwen4_model_family)" = muse ] && ! qwen4_llama_reads muse-glimmer-1.5
+}
+
 qwen4_projector_ok() {
-  local file="$1" name
+  local file="$1" name type
   [ -f "$file" ] && [ ! "$file" -ef "$QWEN4_MODEL_PATH" ] || return 1
   case "$file" in *\"*|*$'\n'*|*$'\r'*) return 1 ;; esac
   name="$(printf '%s' "${file##*/}" | tr '[:upper:]' '[:lower:]')"
   case "$name" in mmproj*.gguf|*-mmproj*.gguf) ;; *) return 1 ;; esac
+  [ "$(head -c 4 "$file")" = GGUF ] || return 1
+  # A projector of another model family stops either engine from starting.
+  type="$(qwen4_gguf_string "$file" clip.vision.projector_type)" ||
+    type="$(qwen4_gguf_string "$file" clip.projector_type)" || type=""
+  qwen4_family_compute
+  case "$QWEN4_FAMILY_VALUE" in
+    # Splash reads the two-frame muse-glimmer-1.5 projector. llama.cpp learned it after 1.2.0.
+    muse) case "$type" in muse-glimmer|muse-glimmer-1.5) ;; *) return 1 ;; esac
+      if qwen4_is_llama "$QWEN4_ENGINE"; then qwen4_llama_reads "$type"; else [ "$type" = muse-glimmer-1.5 ]; fi; return ;;
+    inkling) [ "$type" = inkling2v ]; return ;;
+  esac
+  case "$type" in muse*|inkling*) return 1 ;; esac
   if ! qwen4_is_llama "$QWEN4_ENGINE"; then
     case "$name" in *f16*.gguf) ;; *) return 1 ;; esac
   fi
-  [ "$(head -c 4 "$file")" = GGUF ]
 }
 
 qwen4_projector_path() {
@@ -356,8 +393,8 @@ qwen4_projector_changed() {
 # Emit one argument per line so model paths can contain spaces.
 qwen4_serve_args() {
   local projector="${1-$(qwen4_projector_path)}"
-  printf '%s\n' serve --model "$QWEN4_MODEL_ID" --model-dir "$QWEN4_MODEL_PATH" \
-    --draft-model "$QWEN4_DRAFT_DIR" --offline \
+  printf '%s\n' serve --model "$(qwen4_model_id)" --model-dir "$QWEN4_MODEL_PATH" \
+    --draft-model "$(qwen4_active_draft_dir)" --offline \
     --host "$QWEN4_HOST" --port "$QWEN4_PORT" \
     --max-context "$(qwen4_ctx_tokens)" --max-concurrent-requests "$QWEN4_MAX_CONCURRENT" \
     --idle-release "$QWEN4_IDLE_RELEASE"
@@ -390,17 +427,20 @@ qwen4_llama_args() {
     fi
   fi
   printf '%s\n' \
-    --alias "$QWEN4_MODEL_ID" --host "$QWEN4_HOST" --port "$QWEN4_PORT" \
+    --alias "$(qwen4_model_id)" --host "$QWEN4_HOST" --port "$QWEN4_PORT" \
     -c "$(qwen4_ctx_tokens)" -np "$QWEN4_MAX_CONCURRENT" --kv-unified
   [ -z "$projector" ] || printf '%s\n' --mmproj "$projector"
   # Translate the model limit into the free GPU headroom expected by --fit-target.
+  # The default 1 GB runs out on a 32 or 36 GB Mac while the model works.
+  local ws_mib margin=1024 small=no
+  [ "$(qwen4_ram_gb)" -ge 48 ] || { small=yes; margin=2048; }
   if [ -n "$QWEN4_MEMORY_LIMIT_GB" ]; then
-    local ws_mib margin
-    ws_mib=$(( $(sysctl -n hw.memsize) / 1048576 * 78 / 100 ))
-    margin=$(( ws_mib - QWEN4_MEMORY_LIMIT_GB * 1024 ))
-    [ "$margin" -lt 1024 ] && margin=1024
-    printf '%s\n' --fit-target "$margin"
+    ws_mib=$(( $(sysctl -n hw.memsize) / 1048576 * 78 / 100 - QWEN4_MEMORY_LIMIT_GB * 1024 ))
+    [ "$ws_mib" -le "$margin" ] || margin="$ws_mib"
   fi
+  [ "$small$QWEN4_MEMORY_LIMIT_GB" = no ] || printf '%s\n' --fit-target "$margin"
+  # Inkling 2 has no Flash Attention in llama.cpp, so its work buffer takes 12 GB at the default 512.
+  if [ "$small" = yes ] && [ "$(qwen4_model_family)" = inkling ]; then printf '%s\n' --ubatch-size 64; fi
   local idle; idle="$(qwen4_duration_seconds "$QWEN4_IDLE_RELEASE")"
   [ -n "$idle" ] && printf '%s\n' --sleep-idle-seconds "$idle"
   # Keep mmap enabled so infrequently used experts can be read on demand.
@@ -420,7 +460,7 @@ qwen4_server_start() {
 }
 
 qwen4_server_start_locked() {
-  local state owner rc bin
+  local state owner rc bin port
   state="$(qwen4_server_state)"
   if [ "$state" = failed ] && [ -n "$(qwen4_server_pid)" ]; then
     # Failed pinned-model preloads leave an empty oMLX server listening.
@@ -444,6 +484,14 @@ qwen4_server_start_locked() {
         "$QWEN4_PORT" "${owner:+: $owner}" >&2
       return $QWEN4_E_PORT ;;
   esac
+  # Use a free port instead of failing on the oMLX app's own server. Sessions read the port
+  # when they start.
+  if qwen4_port_omlx_app "$QWEN4_PORT" && port="$(qwen4_free_port)"; then
+    locopus_printf 'The oMLX app is using port %s. Locopus switched to port %s.\n' "$QWEN4_PORT" "$port"
+    qwen4_log "$(printf 'port: %s is used by the oMLX app, switched to %s' "$QWEN4_PORT" "$port")"
+    qwen4_set_config QWEN4_PORT "$port" || return $QWEN4_E_FAILED
+    QWEN4_PORT="$port"
+  fi
 
   [ -n "$QWEN4_API_KEY" ] || { QWEN4_API_KEY="$(openssl rand -hex 24)"; qwen4_set_config QWEN4_API_KEY "$QWEN4_API_KEY"; }
 
@@ -472,15 +520,23 @@ qwen4_server_start_locked() {
     qwen4_die "$(locopus_text 'Could not save the vision projector setting for this launch.')"
   fi
   local speculation="" spec_value expect_speculation=0 engine_env=() engine_home="$QWEN4_SPLASH_HOME"
+  # oMLX keeps up to 5 GB of cache for each model. Keep it for the selected model only.
+  local profile old
+  profile="$QWEN4_HOME/omlx/$(printf '%s' "$QWEN4_MODEL_PATH" | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
+  for old in "$QWEN4_HOME"/omlx/*; do
+    case "$old" in "$profile"|*/draft-*) ;; *) rm -rf "$old" ;; esac
+  done
   if [ "$QWEN4_ENGINE" = omlx ]; then
     # Remember the log position, never the model path or engine output.
     /usr/bin/stat -f '%i %z' "$QWEN4_SERVER_LOG" > "$QWEN4_HOME/server.omlx-log" || :
-    local profile identity mode
+    local mode draft="" guard
     bin="$(qwen4_omlx_bin)"
-    identity="$(printf '%s' "$QWEN4_MODEL_PATH" | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
-    profile="$QWEN4_HOME/omlx/$identity"
     mode="$(qwen4_omlx_mode)"
-    if ! qwen4_omlx_prepare "$profile" "$mode"; then
+    if [ "$mode" = dflash2 ] && ! draft="$(qwen4_omlx_draft)"; then
+      qwen4_clear_server_runtime
+      qwen4_die "$(locopus_text 'Could not prepare DFlash2 for oMLX. It needs 2 GB of free space on this Mac.')"
+    fi
+    if ! qwen4_omlx_prepare "$profile" "$mode" "$draft"; then
       qwen4_clear_server_runtime
       qwen4_die "$(locopus_text 'Could not prepare the oMLX profile.')"
     fi
@@ -490,7 +546,8 @@ qwen4_server_start_locked() {
       --host "$QWEN4_HOST" --port "$QWEN4_PORT" --no-hf-cache
       --max-concurrent-requests "$QWEN4_OMLX_CONCURRENT" --paged-ssd-cache-max-size 5GB)
     # CLI flags persist in the isolated oMLX profile. Explicitly clear a prior custom tier.
-    if [ -n "$QWEN4_MEMORY_LIMIT_GB" ]; then args+=(--memory-guard-gb "$QWEN4_MEMORY_LIMIT_GB")
+    guard="$(qwen4_omlx_guard)"
+    if [ -n "$guard" ]; then args+=(--memory-guard-gb "$guard")
     else args+=(--memory-guard balanced); fi
     speculation="$(qwen4_omlx_speculation)"
   elif qwen4_is_llama "$QWEN4_ENGINE"; then
@@ -518,6 +575,8 @@ qwen4_server_start_locked() {
     done
   fi
   printf '%s' "${speculation:-none}" > "$QWEN4_HOME/server.speculation"
+  # The copy of Muse's draft for oMLX takes 1.9 GB and is made again in seconds.
+  [ "${speculation%%,*}" = dflash2 ] || rm -rf "$QWEN4_HOME"/omlx/draft-*
 
   # Detach the engine from the original Terminal and keep engine state under the Locopus data directory.
   # Remove inherited Claude and engine environment overrides before launch.
@@ -527,6 +586,7 @@ qwen4_server_start_locked() {
   ${engine_env[@]+"${engine_env[@]}"} HOME="$engine_home" SPLASH_DATA_DIR="$QWEN4_HOME/splash-data" HF_HOME="$QWEN4_HOME/hf" \
   HF_HUB_CACHE="$QWEN4_HOME/hf/hub" HF_HUB_OFFLINE=1 LLAMA_CACHE="$QWEN4_HOME/llama-cache" TMPDIR="$QWEN4_HOME/tmp" \
   SPLASH_API_KEY="$QWEN4_API_KEY" LLAMA_API_KEY="$QWEN4_API_KEY" LOCOPUS_SERVER_LOG="$QWEN4_SERVER_LOG" \
+  LOCOPUS_HIGH_PRIORITY="$QWEN4_HIGH_PRIORITY" \
     nohup /usr/bin/perl -MPOSIX -e '
       POSIX::setsid() >= 0 or die "setsid: $!";
       if ($ENV{OMLX_BASE_PATH}) { chdir $ENV{OMLX_BASE_PATH} or die "chdir: $!" }
@@ -580,18 +640,31 @@ qwen4_server_phase() {
   esac
 }
 
+qwen4_llama_broken() {
+  qwen4_is_llama "$(qwen4_running_engine)" && qwen4_server_log_tail 200 | grep -q 'backend is in error state'
+}
+
 qwen4_server_wait() {
-  local mode="${1:-}" start now elapsed state phase mrc i=0 warned=""
+  local mode="${1:-}" start now elapsed state phase mrc i=0 warned="" name
+  name="$(qwen4_family_name)"
   local spin=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)  # Use an array to preserve multibyte frames on Bash 3.2.
   start="$(cat "$QWEN4_STARTFILE" 2>/dev/null || qwen4_now)"
   while :; do
     state="$(qwen4_server_state)"
+    # llama.cpp reports ready even when the GPU ran out of memory while loading, and then fails every request.
+    if [ "$state" = ready ] && qwen4_llama_broken; then
+      qwen4_log "start: llama.cpp ran out of GPU memory while loading"
+      [ "$mode" = progress ] && printf '\r\033[K'
+      qwen4_failure_report >&2
+      qwen4_server_stop >/dev/null
+      return $QWEN4_E_FAILED
+    fi
     case "$state" in
       ready) [ "$mode" = progress ] && printf '\r\033[K'; return 0 ;;
       failed|stopped)
         [ "$mode" = progress ] && printf '\r\033[K'
         if [ "$state" = stopped ]; then
-          locopus_printf 'Qwen4 stopped while loading (by request or the idle timer).\n' >&2; return $QWEN4_E_FAILED
+          locopus_printf '%s stopped while loading (by request or the idle timer).\n' "$name" >&2; return $QWEN4_E_FAILED
         fi
         qwen4_failure_report >&2; return $QWEN4_E_FAILED ;;
       foreign)
@@ -608,7 +681,7 @@ qwen4_server_wait() {
     if [ "$mode" = progress ]; then
       phase="$(qwen4_server_phase)"
       i=$(( (i + 1) % 10 ))
-      locopus_printf '\r\033[K%s Loading Qwen4… %s · %s' "${spin[$i]}" "$phase" "$(qwen4_fmt_duration "$elapsed")"
+      locopus_printf '\r\033[K%s Loading %s… %s · %s' "${spin[$i]}" "$name" "$phase" "$(qwen4_fmt_duration "$elapsed")"
     fi
     if [ -z "$warned" ]; then
       mrc=0
@@ -644,16 +717,33 @@ qwen4_clear_session_commands() {
   rmdir "$QWEN4_SESSIONS_DIR" 2>/dev/null || :
 }
 
+# Every process below the engine, as "pid start-time": the number alone can be reused.
+qwen4_engine_children() {
+  ps -axo pid=,ppid=,lstart= | awk -v root="$1" '
+    { pid = $1; parent[pid] = $2; $1 = $2 = ""; sub(/^ +/, ""); started[pid] = $0 }
+    END {
+      for (pid in parent) {
+        up = parent[pid]
+        for (depth = 0; up > 1 && up != root && depth < 64; depth++) up = parent[up]
+        if (up == root) print pid " " started[pid]
+      }
+    }'
+}
+qwen4_still_running() {
+  [ -n "$1" ] || return 0
+  ps -axo pid=,lstart= | awk '{ $1 = $1; print }' | grep -Fx -- "$1" | cut -d' ' -f1
+}
+
 qwen4_server_stop() {
-  local pid i
-  pid="$(qwen4_server_pid)"
+  local pid i name
+  pid="$(qwen4_server_pid)"; name="$(qwen4_family_name)"
   qwen4_stop_helpers
   if [ -z "$pid" ]; then
     qwen4_clear_session_commands
     [ "$(qwen4_server_state)" = foreign ] && { locopus_printf 'Port %s belongs to another server. It is still running.\n' "$QWEN4_PORT"; return 0; }
-    locopus_printf 'Qwen4 is already stopped.\n'; return 0
+    locopus_printf 'The model is already stopped.\n'; return 0
   fi
-  local kids; kids="$(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+  local children left; children="$(qwen4_engine_children "$pid")"
   # The wrapper treats an explicit stop as a successful exit.
   : > "$QWEN4_HOME/stop.requested"
   kill -TERM "$pid" 2>/dev/null
@@ -663,27 +753,28 @@ qwen4_server_stop() {
     i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
   fi
   kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
-  local k
-  for k in $kids; do
-    if kill -0 "$k" 2>/dev/null && ps -p "$k" -o command= 2>/dev/null | grep -qE 'splash|llama'; then
-      sleep 2; kill -0 "$k" 2>/dev/null && kill -KILL "$k" 2>/dev/null
+  # Helpers normally leave with the engine. Close those that are still there after two seconds.
+  i=0
+  while left="$(qwen4_still_running "$children" | tr '\n' ' ')"; [ -n "$left" ] && [ $i -lt 20 ]; do
+    if [ $i = 10 ]; then
+      qwen4_log "stop: closing processes the engine left behind: $left"
+      # shellcheck disable=SC2086
+      kill -KILL $left 2>/dev/null
     fi
+    sleep 0.2; i=$((i + 1))
   done
-  if kill -0 "$pid" 2>/dev/null; then
-    qwen4_log "$(printf 'stop: process %s survived SIGKILL; keeping its PID file' "$pid")"
-    locopus_printf 'The Qwen4 server did not exit. Check the model drive and retry in a minute.\n'
+  if kill -0 "$pid" 2>/dev/null || [ -n "$left" ]; then
+    qwen4_log "stop: processes survived SIGKILL; keeping the PID file: $pid $left"
+    locopus_printf 'The model server did not exit. Check the model drive and retry in a minute.\n'
     return 1
   fi
-  for k in $kids; do
-    if kill -0 "$k" 2>/dev/null && ps -p "$k" -o comm= | grep -qE '/(splash|llama-server)$'; then return 1; fi
-  done
   qwen4_clear_server_runtime
   rm -f "$QWEN4_PIDFILE"
   local d
   qwen4_clear_session_commands
   for d in hf llama-cache clients; do rmdir "$QWEN4_HOME/$d" 2>/dev/null; done
   qwen4_log "$(printf 'stop: server stopped (pid %s)' "$pid")"
-  locopus_printf 'Qwen4 stopped and released its memory.\n'
+  locopus_printf '%s stopped and released its memory.\n' "$name"
 }
 
 qwen4_server_clients() {

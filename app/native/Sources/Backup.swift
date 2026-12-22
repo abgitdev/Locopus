@@ -35,7 +35,7 @@ struct PreferencesCopy: Codable {
               SessionDraft.modes.contains(permission),
               (1024...65535).contains(port), recent.count <= 10,
               recent.allSatisfy({ $0.hasPrefix("/") && !$0.contains(where: { $0.isNewline || $0.asciiValue == 0 }) }),
-              memory == "auto" || (12...28).contains(Int(memory) ?? 0),
+              memory == "auto" || MemoryLimit.range.contains(Int(memory) ?? 0),
               ContextSize.tokens(context) != nil
         else { throw CocoaError(.fileReadCorruptFile) }
     }
@@ -81,7 +81,7 @@ struct PreferencesCopy: Codable {
         let current = try await cli.snapshot()
         guard !current.active && current.windows == 0,
               Engine(rawValue: engine)?.supports(gguf: current.isGGUF, mtp: current.mtp,
-                                                splashSupported: current.splashSupported != false) == true else {
+                                                splashSupported: current.splashFits) == true else {
             throw LocalCLI.Failure(kind: "restore")
         }
         // Never restore elevated access silently.
@@ -138,13 +138,13 @@ struct RemovalView: View {
     @State private var backup = false
     @State private var purge = false
     #if RENDER_TEST
-    @State private var programs = ["splash","llama-server","claude"]
+    @State private var programs = ["splash","llama-server","omlx","claude"]
     #else
     @State private var programs: [String] = []
     #endif
     @State private var selected = Set<String>()
     func name(_ program: String) -> String {
-        program == "splash" ? "Splash" : program == "llama-server" ? "llama.cpp" : tr("remove.claude")
+        ["splash": "Splash", "llama-server": "llama.cpp", "omlx": "oMLX"][program] ?? tr("remove.claude")
     }
     var warning: String {
         let text = tr("remove.confirm.data") + "\n\n" + tr(backup ? "remove.backup.scope" : "remove.nocopy")
@@ -155,6 +155,7 @@ struct RemovalView: View {
     @State private var completion: RemovalCompletion?
     @State private var destination = Desktop.defaultBackup
     @State private var issue: String?
+    @State private var issueDetail: String?
 
     init(desktop: Desktop, completion: RemovalCompletion? = nil) {
         self.desktop = desktop
@@ -252,11 +253,16 @@ struct RemovalView: View {
             }
             Text(tr(issue ?? "remove.note")).font(.callout).foregroundStyle(issue == nil ? Color.secondary : .red)
                 .fixedSize(horizontal: false, vertical: true)
+            if let issueDetail, issue != nil {
+                Text(issueDetail).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.frame(width: 580).padding(.vertical, 18).frame(maxWidth: .infinity)
     }
 
     func remove() {
         let completedCopy = RemovalCompletion()
+        issueDetail = nil
         desktop.working = true
         desktop.revision += 1
         Task {
@@ -281,8 +287,9 @@ struct RemovalView: View {
                     UserDefaults.standard.removePersistentDomain(forName: id)
                 }
             } catch let failure as LocalCLI.Failure {
-                if failure.kind == "PROGRAMS" {
-                    issue = "remove.programError"
+                if failure.kind == "PROGRAMS" || failure.kind == "PROGRAMS_CHECK" {
+                    issue = failure.kind == "PROGRAMS" ? "remove.programError" : "remove.programCheck"
+                    issueDetail = failure.detail
                     selected.removeAll()
                     if let inventory = try? await desktop.cli.text(["program-list"]) {
                         programs = inventory.split(separator: "\n").map(String.init)
@@ -291,7 +298,6 @@ struct RemovalView: View {
                 }
                 switch failure.kind {
                 case "ACTIVE": issue = "remove.active"
-                case "MODEL": issue = "remove.modelError"
                 case "ROLLBACK": issue = "remove.rollbackError"
                 default: issue = "remove.error"
                 }

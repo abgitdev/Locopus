@@ -1,13 +1,13 @@
-locopus — Claude Code на локальной Qwen4
+locopus — Claude Code на локальной модели
 
-  locopus start            запустить сервер Qwen4 в фоне (если ещё не запущен)
+  locopus start            запустить сервер модели в фоне (если ещё не запущен)
   locopus start --wait     запустить и дождаться готовности с индикатором
   locopus stop             остановить сервер и освободить память
   locopus restart          перезапустить сервер
   locopus status [--json]  состояние сервера, модели и памяти
   locopus log              открыть лог сервера (в «Консоли»)
   locopus log -n 50        показать последние 50 строк лога здесь
-  locopus open [ПАПКА]     новое окно Терминала с Claude Code на Qwen4 (по умолчанию — текущая папка)
+  locopus open [ПАПКА]     новое окно Терминала с Claude Code на локальной модели (по умолчанию — текущая папка)
   locopus open ПАПКА -- "вопрос"   то же, но сразу с первым вопросом
   locopus run [АРГ...]    запустить сеанс Locopus в текущей папке
   locopus model            показать текущую модель
@@ -23,8 +23,9 @@ locopus — Claude Code на локальной Qwen4
                          llama  — llama.cpp без MTP
                          mtp    — llama.cpp со встроенной или отдельной MTP-головой
   locopus recent           недавние папки проектов
-  locopus permissions [inherit|default|acceptEdits|plan|auto|bypassPermissions]  разрешения Claude в окнах Qwen4
+  locopus permissions [inherit|default|acceptEdits|plan|auto|bypassPermissions]  разрешения Claude в окнах Locopus
   locopus memory [auto|N]  лимит памяти модели в ГБ (например 20); auto — без лимита (быстрее)
   locopus context [N[K|M]] окно контекста сессии: например 120K или 1M (до 1 048 576 токенов)
+  locopus priority [high|normal] приоритет движка в macOS: высокий или обычный
   locopus update-claude    обновить Claude Code (в локальном режиме сам он не обновляется — специально)
   locopus doctor           полная проверка: всё ли на месте

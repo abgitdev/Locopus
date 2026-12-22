@@ -1,5 +1,13 @@
 import SwiftUI
 
+// Memory limits run from 12 GB to the Mac's memory minus 4 GB for macOS, as in the CLI.
+enum MemoryLimit {
+    static let range: ClosedRange<Int> = {
+        let gigabytes = Int(ProcessInfo.processInfo.physicalMemory >> 30)
+        return 12...(gigabytes > 16 ? gigabytes - 4 : 12)
+    }()
+}
+
 enum ContextSize {
     static let maximum = 1_048_576
     static let presets = ["8K", "16K", "32K", "64K", "96K", "120K", "128K", "192K", "256K", "384K", "512K", "768K", "1M"]

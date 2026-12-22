@@ -1,4 +1,4 @@
-Установщик Locopus — Claude Code на модели Qwen4, которая работает прямо на этом Mac.
+Установщик Locopus — Claude Code на локальной модели, которая работает прямо на этом Mac.
 
   --json --model ПУТЬ [--engine splash|omlx|llama|mtp]  выполнить установку
   --omlx-mtp auto|1-8|off  глубина Lightning MTP

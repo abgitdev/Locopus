@@ -63,14 +63,17 @@ struct Card<Content: View>: View {
 
 struct OMLXOptions: View {
     let hasMTP: Bool
+    let dflash: Bool?
     @Binding var mode: String
     @Binding var trusted: Bool
 
     var body: some View {
         HStack {
-            Text("Lightning MTP").fontWeight(.medium).fixedSize()
+            Text(dflash == nil ? "Lightning MTP" : "DFlash2").fontWeight(.medium).fixedSize()
             Spacer()
-            if hasMTP {
+            if let dflash {
+                Text(tr(dflash ? "omlx.auto" : "draft.files.missing")).foregroundStyle(.secondary).font(.callout)
+            } else if hasMTP {
                 Picker(tr("omlx.depth"), selection: $mode) {
                     ForEach(LightningDepth.modes, id: \.self) { value in
                         Text(LightningDepth.label(value)).tag(value)
@@ -193,13 +196,8 @@ struct Installer: View {
                             Label(tr("error." + issue), systemImage: "exclamationmark.triangle.fill")
                                 .font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
-                        if setup.availableEngines(for: choice).isEmpty {
-                            Label(tr("error.SPLASH_HARDWARE"), systemImage: "info.circle")
-                                .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        } else {
-                            Label(tr(setup.recommendsChoice ? "model.starter" : "model.valid"), systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green).font(.callout)
-                        }
+                        Label(tr(setup.recommendsChoice ? "model.starter" : "model.valid"), systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green).font(.callout)
                     } else {
                         if setup.searching {
                             HStack {
@@ -208,7 +206,7 @@ struct Installer: View {
                             }
                         } else {
                             let missingGGUF = setup.issue == "EMPTY" && !mac.splashSupported
-                            Text(tr(missingGGUF ? "error.EMPTY.gguf" : "error." + (setup.issue ?? "EMPTY")))
+                            Text(tr("error." + (setup.issue ?? "EMPTY")))
                                 .fixedSize(horizontal: false, vertical: true)
                             if setup.issue == "EMPTY",
                                let download = URL(string: missingGGUF ? "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF" :
@@ -228,7 +226,7 @@ struct Installer: View {
                     }
                 }.frame(minHeight: 76).padding(.vertical, 8)
             }
-            if let choice = setup.choice, !setup.availableEngines(for: choice).isEmpty {
+            if let choice = setup.choice {
                 let gguf = choice.format == "gguf"
                 let engines = setup.availableEngines(for: choice)
                 Card(title: tr("engine.title")) {
@@ -256,7 +254,7 @@ struct Installer: View {
                             }
                         }
                         if setup.engine == .omlx {
-                            OMLXOptions(hasMTP: choice.mtpKind == "mlx", mode: $setup.omlxMTP, trusted: $setup.omlxTrusted)
+                            OMLXOptions(hasMTP: choice.mtpKind == "mlx", dflash: choice.omlxDFlash, mode: $setup.omlxMTP, trusted: $setup.omlxTrusted)
                         } else {
                             Text(setup.engine.explanation(gguf: gguf)).font(.callout)
                                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -265,8 +263,8 @@ struct Installer: View {
                             Text(tr(choice.mtp ? "engine.gguf.mtp" : "engine.gguf.standard"))
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                        if !mac.splashSupported && setup.engine != .omlx {
-                            Text(tr("engine.splash.hardware")).font(.caption)
+                        if (!mac.splashSupported || choice.splashModel == false) && setup.engine != .omlx {
+                            Text(tr(mac.splashSupported ? "problem.splash-model" : "engine.splash.hardware")).font(.caption)
                                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }.padding(.vertical, 10)
@@ -282,7 +280,7 @@ struct Installer: View {
             let rows: [(name: String, phases: [String])] = [
                 ("brew", ["mac","brew"]), (enginePhase, [enginePhase]),
                 ("claude", ["claude"]), ("model", ["model","location"]),
-            ] + (setup.engine == .splash ? [("draft", ["draft"])] : []) +
+            ] + (setup.engine == .splash || setup.engine == .omlx && setup.choice?.omlxDFlash == true ? [("draft", ["draft"])] : []) +
                 [("icons", ["icons","dock","launch"])]
             Card(title: tr("progress.title", current?.step ?? 1, current?.total ?? 12)) {
                 VStack(spacing: 0) {
@@ -470,9 +468,9 @@ struct Installer: View {
             Button(tr("install.now")) { setup.install() }
             Button(tr("cancel"), role: .cancel) {}
         } message: {
-            Text(setup.engine == .omlx ? tr("omlx.confirm") + (setup.omlxTrusted ? "\n" + tr("omlx.trust.help") : "") :
-                 tr("confirm.selected-engine", setup.engine.packageName) +
-                 (setup.engine == .splash ? "\n" + tr("confirm.splash-draft") : ""))
+            Text(tr("confirm.selected-engine", setup.engine.packageName) +
+                 (setup.engine == .splash ? "\n" + tr("confirm.splash-draft") : setup.engine == .omlx ? "\n" + tr("omlx.confirm") : "") +
+                 (setup.engine == .omlx && setup.omlxTrusted ? "\n" + tr("omlx.trust.help") : ""))
         }
         .sheet(isPresented: $details) {
             VStack(alignment: .leading, spacing: 10) {

@@ -8,7 +8,7 @@ enum Language {
             let language = Locale(identifier: value).language.languageCode?.identifier
             if let language, ["ru", "en"].contains(language) { return language }
         }
-        return "ru"
+        return "en"
     }
     static var code: String {
         resolve(UserDefaults.standard.string(forKey: preference) ?? "system", preferred: Locale.preferredLanguages)

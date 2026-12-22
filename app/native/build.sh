@@ -14,6 +14,8 @@ mkdir -p "$HOME" "$TMPDIR" "$CLANG_MODULE_CACHE_PATH"
 QWEN4_ROOT="$(cd ../.. && pwd)"
 . "$QWEN4_ROOT/lib/product.sh"
 app="$root/$LOCOPUS_NAME.app"
+# Optimize for size and leave local symbol names out of the binaries.
+size=(-Osize -whole-module-optimization -Xlinker -dead_strip -Xlinker -x)
 flags=()
 if [[ "${1:-}" == --launcher ]]; then
     app="${2:-$root/Launcher}/$LOCOPUS_NAME.app"
@@ -41,7 +43,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Locopus</string>
 <key>CFBundleExecutable</key><string>Locopus</string>
 <key>CFBundleIdentifier</key><string>local.locopus.installer</string>
-<key>CFBundleDevelopmentRegion</key><string>ru</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
@@ -62,8 +64,8 @@ if [[ "${1:-}" == --launcher ]]; then
     mkdir -p "$tools/bin" "$tools/lib" "$tools/app"
     cp ../build-apps.sh "$tools/app/"
     touch "$tools/.locopus-bundle"
-    cp ../../lib/log-writer.pl "$tools/lib/"
-    swiftc -file-prefix-map "$root"=. Tools/Cleanup.swift -o "$contents/MacOS/Cleanup"
+    cp ../../lib/log-writer.pl ../../lib/omlx-draft.pl ../../lib/no-pictures.pl "$tools/lib/"
+    swiftc "${size[@]}" -file-prefix-map "$root"=. Tools/Cleanup.swift -o "$contents/MacOS/Cleanup"
     cp ../../bin/locopus "$tools/bin/"
     # Older updaters require this executable path before replacing the app.
     cat > "$tools/bin/qwen4" <<'SH'
@@ -77,6 +79,6 @@ SH
     done
 fi
 plutil -lint "$contents/Info.plist"
-swiftc ${flags[@]+"${flags[@]}"} -file-prefix-map "$root"=. Sources/*.swift -o "$contents/MacOS/Locopus"
+swiftc "${size[@]}" ${flags[@]+"${flags[@]}"} -file-prefix-map "$root"=. Sources/*.swift -o "$contents/MacOS/Locopus"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

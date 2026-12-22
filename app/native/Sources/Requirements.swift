@@ -6,7 +6,6 @@ struct MacInfo: Decodable {
     let gigabytes: Int
     let checks: [Bool]
     let splashSupported: Bool
-    var omlxAvailable: Bool?
     // The architecture check establishes Apple silicon. The chip name is informational.
     var supported: Bool { checks.count == 4 && checks[0] && checks[2] && checks[3] }
 
@@ -35,6 +34,7 @@ enum LightningDepth {
         switch mode {
         case "off": return tr("omlx.off")
         case "auto": return tr("omlx.auto")
+        case "dflash2": return "DFlash2"
         default: return mode
         }
     }
@@ -43,7 +43,6 @@ enum LightningDepth {
 enum Engine: String, CaseIterable {
     case splash, omlx, llama, mtp
 
-    static let omlxReleases = URL(string: "https://github.com/jundot/omlx/releases")!
     var title: String { tr("engine." + rawValue) }
     var packageName: String { self == .splash ? "Splash" : self == .omlx ? "oMLX" : "llama.cpp" }
     var phase: String { self == .mtp ? "llama" : rawValue }
@@ -64,7 +63,10 @@ enum Engine: String, CaseIterable {
 
 func modelDisplayName(_ path: String) -> String {
     guard !path.isEmpty else { return "—" }
-    let name = URL(fileURLWithPath: path).lastPathComponent
+    // In the Hugging Face cache the folder is a commit number: models--owner--name/snapshots/<commit>.
+    let folder = path.replacingOccurrences(of: #"/snapshots/[0-9a-f]+/?$"#, with: "", options: .regularExpression)
+    let name = URL(fileURLWithPath: folder).lastPathComponent
+        .replacingOccurrences(of: "^models--.+--", with: "", options: .regularExpression)
     return name.replacingOccurrences(of: #"(?i)(-[0-9]{5}-of-[0-9]{5})?\.gguf$"#,
                                      with: "", options: .regularExpression)
 }
@@ -79,6 +81,9 @@ struct ModelChoice: Decodable, Equatable, Identifiable {
     var mtpKind: String?
     var omlxMTP: String?
     var omlxTrusted: Bool?
+    var omlxDFlash: Bool?
+    // False when Locopus knows no DFlash2 for the model.
+    var splashModel: Bool?
     var configured: Bool?
     var network: Bool?
     var name: String { modelDisplayName(path) }

@@ -24,7 +24,7 @@ fi
 usage() {
   locopus_shell_help CLI && return 0
   cat <<'EOF'
-locopus — Claude Code with Qwen4 on this Mac
+locopus — Claude Code with a local model on this Mac
 
   locopus start              start the server in the background
   locopus start --wait       start and wait for readiness
@@ -55,6 +55,7 @@ locopus — Claude Code with Qwen4 on this Mac
                              set Claude Code permissions for new windows
   locopus memory [auto|N]    show or set the model memory limit in GB
   locopus context [N[K|M]]   show or set session context up to 1,048,576 tokens
+  locopus priority [high|normal]  show or set the engine's macOS scheduling priority
   locopus update-claude      update the installed Claude Code CLI
   locopus doctor             check the installation
 
@@ -64,16 +65,17 @@ EOF
 
 # Stable key=value output for command-line callers.
 status_machine() {
-  local rc
+  local rc owner
+  owner="$(qwen4_port_owner "$QWEN4_PORT")"
   qwen4_check_model; rc=$?
   case $rc in
     0) if [ -z "$(qwen4_missing_parts "$QWEN4_MODEL_PATH")" ]; then echo model=ok; else echo model=incomplete; fi ;;
     2) echo model=nodisk ;; 3) echo model=missing ;; *) echo model=unset ;;
   esac
   echo "volume=$(qwen4_volume_of "$QWEN4_MODEL_PATH")"
-  echo "state=$(qwen4_server_state)"
+  echo "state=$(qwen4_server_state "$owner")"
   echo "port=$QWEN4_PORT"
-  echo "port_owner=$(qwen4_port_owner "$QWEN4_PORT")"
+  echo "port_owner=$owner"
   echo "engine=$QWEN4_ENGINE"
   echo "running_engine=$(qwen4_running_engine)"
   echo "windows=$(qwen4_windows_count)"
@@ -86,7 +88,7 @@ status_machine() {
     if [ "$QWEN4_ENGINE" = llama ] || qwen4_can_mtp; then echo assist=ok; else echo assist=missing; fi
   else
     [ -n "$(qwen4_splash_bin)" ] && echo engine_bin=ok || echo engine_bin=missing
-    qwen4_draft_ok "$QWEN4_DRAFT_DIR" && echo assist=ok || echo assist=missing
+    qwen4_active_draft_ok && echo assist=ok || echo assist=missing
   fi
 }
 
@@ -94,6 +96,7 @@ status_machine() {
 status_json() {
   . "$QWEN4_ROOT/lib/events.sh"
   local k v encoded fields=''
+  qwen4_family_compute  # Read the model header once; the command substitutions below inherit the result.
   while IFS='=' read -r k v; do
     case "$k" in
       port|windows) [[ $v =~ ^[0-9]+$ ]] || return 1; encoded=$((10#$v)) ;;
@@ -114,24 +117,24 @@ human_size() {
 }
 
 status_human() {
-  local state pid rc started elapsed rss
-  state="$(qwen4_server_state)"; pid="$(qwen4_server_pid)"
+  local state pid rc started elapsed rss name
+  state="$(qwen4_server_state)"; pid="$(qwen4_server_pid)"; name="$(qwen4_family_name)"
   started="$(cat "$QWEN4_STARTFILE" 2>/dev/null)"
   case "$state" in
     ready)
-      locopus_printf '✅ Qwen4 is running and ready.\n' ;;
+      locopus_printf '✅ %s is running and ready.\n' "$name" ;;
     starting)
       elapsed=$(( $(qwen4_now) - ${started:-$(qwen4_now)} ))
-      locopus_printf '⏳ Qwen4 is loading: %s (elapsed %s).\n' "$(qwen4_server_phase)" "$(qwen4_fmt_duration "$elapsed")" ;;
+      locopus_printf '⏳ %s is loading: %s (elapsed %s).\n' "$name" "$(qwen4_server_phase)" "$(qwen4_fmt_duration "$elapsed")" ;;
     busy)
-      locopus_printf '⏳ Qwen4 is restarting or stopping. Wait a moment.\n' ;;
+      locopus_printf '⏳ %s is restarting or stopping. Wait a moment.\n' "$name" ;;
     failed)
-      locopus_printf '❌ Qwen4 failed at the last launch.\n%s\n' "$(qwen4_failure_report)" ;;
+      locopus_printf '❌ %s failed at the last launch.\n%s\n' "$name" "$(qwen4_failure_report)" ;;
     foreign)
-      locopus_printf '⚠️  Another program is using port %s%s. Qwen4 is stopped.\n' "$QWEN4_PORT" \
-        "$(o="$(qwen4_port_owner "$QWEN4_PORT")"; [ -n "$o" ] && printf ' (%s)' "$o")" ;;
+      locopus_printf '⚠️  Another program is using port %s%s. %s is stopped.\n' "$QWEN4_PORT" \
+        "$(o="$(qwen4_port_owner "$QWEN4_PORT")"; [ -n "$o" ] && printf ' (%s)' "$o")" "$name" ;;
     *)
-      locopus_printf '⏹  Qwen4 stopped and released its memory.\n' ;;
+      locopus_printf '⏹  %s stopped and released its memory.\n' "$name" ;;
   esac
   if [ -n "$pid" ]; then
     rss="$(ps -p "$pid" -o rss= 2>/dev/null | tr -d ' ')"
@@ -144,7 +147,7 @@ status_human() {
     locopus_printf 'Process: pid %s, memory %s' "$pid" "$(human_size "${rss:-0}")"
     [ -n "$gpu" ] && locopus_printf ', model memory ~%s' "$(awk -v b="$gpu" -v gb="$(locopus_text GB)" 'BEGIN{printf "%.1f %s", b/1073741824, gb}')"
     printf '\n'
-    locopus_printf 'Open Qwen4 windows: %s (connections: %s)\n' "$(qwen4_clients_count)" "$(qwen4_server_clients)"
+    locopus_printf 'Open Locopus windows: %s (connections: %s)\n' "$(qwen4_clients_count)" "$(qwen4_server_clients)"
     case "$QWEN4_AUTOSTOP_MINUTES" in
       ''|0) locopus_printf 'Idle stop: off (the server runs until stopped)\n' ;;
       *) locopus_printf 'Idle stop: %s min after the last window closes\n' "$QWEN4_AUTOSTOP_MINUTES" ;;
@@ -154,7 +157,7 @@ status_human() {
   [ -n "$pid" ] && helpers="$(locopus_printf 'model server (pid %s)' "$pid")"
   p="$(cat "$QWEN4_HOME/autostop.pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null && helpers="$(locopus_printf '%sidle-stop watcher' "${helpers:+$helpers, }")"
   if [ -n "$helpers" ]; then locopus_printf 'Running: %s\n' "$helpers"
-  else locopus_printf 'Nothing is running. Start Qwen4 when you need it.\n'; fi
+  else locopus_printf 'Nothing is running. Start the model when you need it.\n'; fi
   qwen4_check_model; rc=$?
   if [ -n "$pid" ]; then
     locopus_printf 'Engine: %s\n' "$(qwen4_engine_name "$(qwen4_running_engine)")"
@@ -169,19 +172,17 @@ status_human() {
 }
 
 cmd_model() {
-  local path="${1:-}" missing rc lower
+  local path="${1:-}" rc draft
   if [ -z "$path" ]; then
     printf '%s\n' "${QWEN4_MODEL_PATH:-$(locopus_text 'No model selected')}"
     qwen4_check_model; rc=$?; [ $rc -ne 0 ] && printf '%s\n' "$(qwen4_model_problem_text $rc)"
     return 0
   fi
   path="$(qwen4_validate_model "$path")" || return 1
-  if [ -d "$path" ] && ! qwen4_splash_supported && ! qwen4_omlx_bin >/dev/null; then
-    qwen4_die "$(locopus_text 'Install oMLX for MLX or choose a GGUF model.')"
-  fi
   case "$(basename "$path")" in
     *[Qq]wen4-35B-A3B*) ;;
-    *) qwen4_warn "$(locopus_text 'This model appears to differ from Qwen4-35B-A3B. Splash may fail to start with this draft model.')" ;;
+    *) ! qwen4_is_qwen4 "$path" ||
+         qwen4_warn "$(locopus_text 'This model appears to differ from Qwen4-35B-A3B. Splash may fail to start with this draft model.')" ;;
   esac
   local old="$QWEN4_MODEL_PATH"
   qwen4_set_config QWEN4_MODEL_PATH "$path" || return 1
@@ -194,21 +195,28 @@ cmd_model() {
     fi
   fi
   if [ -f "$path" ] && [ "$QWEN4_ENGINE" = omlx ]; then
-    if qwen4_splash_supported && qwen4_splash_bin >/dev/null; then
+    # With neither engine installed, the app offers to install the faster Splash.
+    if qwen4_splash_supported && qwen4_splash_fits && { qwen4_splash_bin >/dev/null || [ -z "$(qwen4_llama_bin)" ]; }; then
       qwen4_set_config QWEN4_ENGINE splash || return 1
     else qwen4_set_config QWEN4_ENGINE llama || return 1; fi
   elif [ -d "$path" ] && [ "$QWEN4_ENGINE" != omlx ] &&
-       { ! qwen4_splash_supported || ! qwen4_splash_bin >/dev/null; } && qwen4_omlx_bin >/dev/null; then
+       { ! qwen4_splash_supported || ! qwen4_splash_fits || { ! qwen4_splash_bin >/dev/null && qwen4_omlx_bin >/dev/null; }; }; then
     qwen4_set_config QWEN4_ENGINE omlx || return 1
   elif [ -d "$path" ] && qwen4_is_llama "$QWEN4_ENGINE"; then
     qwen4_set_config QWEN4_ENGINE splash || return 1
     locopus_printf 'Selected Splash for the MLX model.\n'
+  elif [ -f "$path" ] && [ "$QWEN4_ENGINE" = splash ] && ! qwen4_splash_fits; then
+    qwen4_set_config QWEN4_ENGINE llama || return 1
   elif [ "$QWEN4_ENGINE" = mtp ] && ! qwen4_can_mtp; then
     qwen4_set_config QWEN4_ENGINE llama || return 1
   fi
   # Setup handles --draft-dir and migration itself in the Splash phase.
   if [ -z "${LOCOPUS_SETUP_CONFIG:-}" ]; then
     qwen4_prepare_draft && qwen4_set_config QWEN4_DRAFT_DIR "$QWEN4_DRAFT_DIR" || return 1
+    if qwen4_family_draft && ! qwen4_active_draft_ok &&
+       draft="$(qwen4_nearby_draft "$QWEN4_FD_NAME" qwen4_family_draft_ok)"; then
+      qwen4_set_config "$QWEN4_FD_KEY" "$draft" || return 1
+    fi
   fi
   qwen4_log "$(printf 'model: selected %s' "$path")"
   locopus_printf 'Model selected: %s\n' "$path"
@@ -222,19 +230,17 @@ cmd_model() {
 cmd_port() {
   local p="${1:-}"
   if [ -z "$p" ]; then printf '%s\n' "$QWEN4_PORT"; return 0; fi
-  if [ "$p" = auto ]; then
-    p=8000
-    while [ -n "$(qwen4_port_owner "$p")" ] && [ $p -lt 8100 ]; do p=$((p + 1)); done
-  fi
+  # With no free port below 8100, the check below reports port 8100.
+  if [ "$p" = auto ]; then p="$(qwen4_free_port)" || p=8100; fi
   case "$p" in ''|*[!0-9]*) qwen4_die "$(locopus_text 'Enter a numeric port, such as 8000.')" ;; esac
   [ "$p" -ge 1024 ] && [ "$p" -le 65535 ] || qwen4_die "$(locopus_text 'The port must be between 1024 and 65535.')"
   if [ -n "$(qwen4_server_pid)" ]; then
-    qwen4_die "$(locopus_text 'Stop Qwen4 and close its windows before changing the port.')"
+    qwen4_die "$(locopus_text 'Stop the model and close its windows before changing the port.')"
   fi
   [ -z "$(qwen4_port_owner "$p")" ] || qwen4_die "$(locopus_printf 'Port %s is also in use: %s' "$p" "$(qwen4_port_owner "$p")")"
   qwen4_set_config QWEN4_PORT "$p"
   qwen4_log "port: $p"
-  locopus_printf 'Qwen4 port: %s\n' "$p"
+  locopus_printf 'Model port: %s\n' "$p"
 }
 
 cmd_permissions() {
@@ -263,7 +269,8 @@ cmd_memory() {
   case "$v" in
     auto|$'\xd0\xb0\xd0\xb2\xd1\x82\xd0\xbe') v="" ;;
     *[!0-9]*) qwen4_die "$(locopus_text 'Enter the limit in gigabytes, such as 20, or auto.')" ;;
-    *) [ "$v" -ge 12 ] && [ "$v" -le 28 ] || qwen4_die "$(locopus_text 'The memory limit must be between 12 and 28 GB.')" ;;
+    *) [ "$v" -ge 12 ] && [ "$v" -le "$(qwen4_memory_max)" ] ||
+        qwen4_die "$(locopus_printf 'The memory limit must be between 12 and %s GB.' "$(qwen4_memory_max)")" ;;
   esac
   qwen4_set_config QWEN4_MEMORY_LIMIT_GB "$v"
   QWEN4_MEMORY_LIMIT_GB="$v"
@@ -275,6 +282,29 @@ cmd_memory() {
   fi
   [ -n "$(qwen4_server_pid)" ] && [ -t 1 ] && locopus_printf 'Applies after locopus restart.\n'
   return 0
+}
+
+# The role applies at the next start and, for a running model, at once.
+cmd_priority() {
+  local v="${1:-}" pid role=0
+  if [ -z "$v" ]; then [ "$QWEN4_HIGH_PRIORITY" = 1 ] && echo high || echo normal; return 0; fi
+  case "$v" in
+    high) qwen4_set_config QWEN4_HIGH_PRIORITY 1; role=1 ;;
+    normal) qwen4_set_config QWEN4_HIGH_PRIORITY "" ;;
+    *) qwen4_die "$(locopus_text 'Choose high or normal.')" ;;
+  esac
+  qwen4_log "priority: $v"
+  pid="$(qwen4_server_pid)"
+  if [ -n "$pid" ]; then
+    # The native Splash engine is a child of its server.
+    /usr/bin/perl -e '
+      my ($pid, $role) = @ARGV;
+      setpriority(6, $pid, $role) or exit 1;
+      setpriority(6, $_, $role) for split " ", `/usr/bin/pgrep -P $pid`;' "$pid" "$role" 2>/dev/null ||
+      qwen4_log "priority: could not change the running engine ($pid)"
+  fi
+  if [ "$role" = 1 ]; then locopus_printf 'High priority: on. macOS schedules the model as the foreground app.\n'
+  else locopus_printf 'High priority: off.\n'; fi
 }
 
 cmd_context() {
@@ -311,8 +341,10 @@ cmd_engine() {
   case "$e" in
     omlx)
       [ -d "$QWEN4_MODEL_PATH" ] || qwen4_die "$(locopus_text 'Choose an MLX folder for oMLX.')"
-      qwen4_omlx_bin >/dev/null || qwen4_die "$(locopus_text 'Install oMLX in Applications.')" ;;
-    splash) qwen4_splash_supported || qwen4_die "$(locopus_text 'Splash requires Apple M3 or later. Choose GGUF and llama.cpp.')" ;;
+      qwen4_omlx_bin >/dev/null || qwen4_die "$(locopus_text 'oMLX is not installed. Choose it under Model and engine, and Locopus will install it.')" ;;
+    splash)
+      qwen4_splash_supported || qwen4_die "$(locopus_text 'Splash requires Apple M3 or later. Choose oMLX for MLX or llama.cpp for GGUF.')"
+      qwen4_splash_fits || qwen4_die "$(locopus_text "$QWEN4_NO_SPLASH_TEXT")" ;;
     llama|mtp)
       [ ! -d "$QWEN4_MODEL_PATH" ] || qwen4_die "$(locopus_text 'Use oMLX or Splash for MLX. llama.cpp + MTP supports GGUF.')"
       [ -n "$(qwen4_llama_bin)" ] || qwen4_die "$(locopus_text 'MTP requires llama.cpp. Open Locopus setup or run brew install llama.cpp.')"
@@ -336,7 +368,7 @@ cmd_claude() {
   state="$(qwen4_server_state)"
   if [ "$state" != ready ]; then
     qwen4_server_start || exit $?
-    locopus_printf 'Waiting for Qwen4 to load…\n' >&2
+    locopus_printf 'Waiting for %s to load…\n' "$(qwen4_family_name)" >&2
     qwen4_server_wait || exit $?
   fi
   qwen4_run_claude "$(qwen4_session_context)" "$@"; rc=$?
@@ -353,17 +385,17 @@ cmd_doctor() {
   locopus_printf 'Data:     %s\n' "$QWEN4_HOME"
   locopus_printf 'Engine:   %s (%s)\n' "$QWEN4_ENGINE" "$(qwen4_engine_name)"
   if qwen4_omlx_bin >/dev/null; then printf 'oMLX: ✅ %s\n' "$("$(qwen4_omlx_bin)" --version 2>/dev/null | head -1)"
-  elif [ "$QWEN4_ENGINE" = omlx ]; then echo "$(locopus_text 'Install oMLX in Applications.')"; ok=0; fi
-  if [ -n "$(qwen4_splash_bin)" ]; then printf 'Splash:   ✅ %s\n' "$(splash --version 2>/dev/null)"
+  elif [ "$QWEN4_ENGINE" = omlx ]; then echo "$(locopus_text 'oMLX is not installed. Choose it under Model and engine, and Locopus will install it.')"; ok=0; fi
+  if [ -n "$(qwen4_splash_bin)" ]; then printf 'Splash:   ✅ %s\n' "$("$(qwen4_splash_bin)" --version 2>/dev/null)"
   else locopus_printf 'Splash:   ❌ missing\n'; [ "$QWEN4_ENGINE" = splash ] && ok=0; fi
-  if [ -n "$(qwen4_llama_bin)" ]; then printf 'llama.cpp: ✅ %s\n' "$(llama-server --version 2>&1 | grep -m1 version)"
+  if [ -n "$(qwen4_llama_bin)" ]; then printf 'llama.cpp: ✅ %s\n' "$("$(qwen4_llama_bin)" --version 2>&1 | grep -m1 version)"
   else locopus_printf 'llama.cpp: %s missing\n' "$(qwen4_is_llama "$QWEN4_ENGINE" && echo ❌ || echo —)"; qwen4_is_llama "$QWEN4_ENGINE" && ok=0; fi
   if [ -n "$(qwen4_claude_bin)" ]; then printf 'Claude:   ✅ %s (%s)\n' "$("$(qwen4_claude_bin)" --version 2>/dev/null | head -1)" "$(qwen4_claude_bin)"; else locopus_printf 'Claude:   ❌ missing\n'; ok=0; fi
   qwen4_check_model; rc=$?
   if [ $rc -eq 0 ] && [ -z "$(qwen4_missing_parts "$QWEN4_MODEL_PATH")" ]; then locopus_printf 'Model:    ✅ %s\n' "$QWEN4_MODEL_PATH"
   elif [ $rc -eq 0 ]; then locopus_printf 'Model:    ❌ missing shards.\n'; ok=0
   else locopus_printf 'Model:    ❌ %s\n' "$(qwen4_model_problem_text $rc | head -1)"; ok=0; fi
-  if qwen4_draft_ok "$QWEN4_DRAFT_DIR"; then printf 'DFlash2:  ✅ %s\n' "$QWEN4_DRAFT_DIR"
+  if qwen4_active_draft_ok; then printf 'DFlash2:  ✅ %s\n' "$(qwen4_active_draft_dir)"
   else locopus_printf 'DFlash2:  %s missing (run setup)\n' "$([ "$QWEN4_ENGINE" = splash ] && echo ❌ || echo —)"; [ "$QWEN4_ENGINE" = splash ] && ok=0; fi
   case "$(qwen4_mtp_kind)" in
     embedded) locopus_printf 'MTP:      ✅ embedded in GGUF\n' ;;
@@ -379,7 +411,7 @@ cmd_doctor() {
   locopus_printf 'Logs:     %s\n' "$QWEN4_LOG_DIR"
   # Mode 600 cannot protect credentials on a volume with ownership disabled.
   if mount | grep -F " on $(df -P "$QWEN4_HOME" 2>/dev/null | awk 'NR==2 {for (i=6;i<=NF;i++) printf "%s%s", $i, (i<NF?" ":"")}') (" | grep -q noowners; then
-    locopus_printf '⚠️  File ownership is disabled on the Qwen4 volume. Any user of this Mac can read the settings and key.\n'
+    locopus_printf '⚠️  File ownership is disabled on the Locopus volume. Any user of this Mac can read the settings and key.\n'
     locopus_printf '    On a shared Mac, open the volume information in Finder and disable Ignore ownership on this volume.\n'
   fi
   [ $ok -eq 1 ] && locopus_printf '\nAll checks passed.\n' || { locopus_printf '\nReview the errors marked with ❌ above.\n'; return 1; }
@@ -393,11 +425,11 @@ cmd_start() {
 cmd_after_start() {
   if [ "${1:-}" = --wait ]; then
     qwen4_server_wait progress || return $?
-    locopus_printf '✅ Qwen4 is ready: %s\n' "$(qwen4_url '')"
+    locopus_printf '✅ %s is ready: %s\n' "$(qwen4_family_name)" "$(qwen4_url '')"
   else
     case "$(qwen4_server_state)" in
-      ready) locopus_printf 'Qwen4 is already running.\n' ;;
-      *) locopus_printf 'Qwen4 is starting in the background. Check with locopus status.\n' ;;
+      ready) locopus_printf '%s is already running.\n' "$(qwen4_family_name)" ;;
+      *) locopus_printf '%s is starting in the background. Check with locopus status.\n' "$(qwen4_family_name)" ;;
     esac
   fi
 }
@@ -413,9 +445,9 @@ case "${1:-help}" in
     qwen4_start_lock_traps
     qwen4_lock || exit $?
     # Closing the app may stop a server only when no Terminal windows are open.
-    n="$(qwen4_windows_count)"
-    if [ "$n" -eq 0 ]; then qwen4_server_stop >/dev/null; locopus_printf 'Qwen4 stopped.\n'
-    else locopus_printf 'Open Claude windows: %s. Qwen4 will keep running.\n' "$n"; fi
+    n="$(qwen4_windows_count)"; name="$(qwen4_family_name)"
+    if [ "$n" -eq 0 ]; then qwen4_server_stop >/dev/null; locopus_printf '%s stopped.\n' "$name"
+    else locopus_printf 'Open Claude windows: %s. %s will keep running.\n' "$n" "$name"; fi
     qwen4_unlock ;;
   stop)
     qwen4_lock || exit $?
@@ -479,20 +511,12 @@ case "${1:-help}" in
     # Context belongs to the shared server. Permissions belong to this Terminal only.
     [ "$3" = "$QWEN4_MAX_CONTEXT" ] || cmd_context "$3" || exit 1
     qwen4_open_terminal "$2" ;;
-  open|restart-open)
-    mode="$1"
+  open)
     shift
     dir="$PWD"
     if [ -n "${1:-}" ] && [ "$1" != "--" ]; then dir="$1"; shift; fi
     [ "${1:-}" = "--" ] && shift
     dir="$(cd "$dir" 2>/dev/null && pwd)" || qwen4_die "$(locopus_text 'Folder not found.')"
-    if [ "$mode" = restart-open ]; then
-      qwen4_lock || exit $?
-      qwen4_start_lock_traps
-      [ "$(qwen4_windows_count)" = 0 ] || exit "$QWEN4_E_BUSY"
-      qwen4_preflight || exit $?
-      qwen4_server_stop || exit 1
-    fi
     qwen4_open_terminal "$dir" "$@" ;;
   session)
     shift
@@ -526,7 +550,9 @@ case "${1:-help}" in
     qwen4_lock || exit $?
     qwen4_start_lock_traps
     qwen4_load_config
-    [ -f "$QWEN4_MODEL_PATH" ] && [ "$3" = "$QWEN4_MODEL_PATH" ] && qwen4_projector_ok "$2" || exit 1
+    [ -f "$QWEN4_MODEL_PATH" ] && [ "$3" = "$QWEN4_MODEL_PATH" ] || exit 1
+    # Exit code 3 tells the app that a base model was picked instead of a projector.
+    qwen4_projector_ok "$2" || { (qwen4_validate_model "$2") >/dev/null 2>&1 && exit 3; exit 1; }
     qwen4_set_config QWEN4_MMPROJ_PATH "$2" ;;
   program-list)
     . "$QWEN4_ROOT/lib/optional-programs.sh" || exit 1
@@ -534,6 +560,9 @@ case "${1:-help}" in
   engine-version|update-engine|restore-engine)
     . "$QWEN4_ROOT/lib/engine-update.sh" || exit 1
     locopus_engine_action "$1" "$2" ;;
+  engine-latest)
+    . "$QWEN4_ROOT/lib/engine-update.sh" || exit 1
+    if [ "${3:-}" = online ]; then locopus_engine_online "$2"; else locopus_engine_latest "$2"; fi ;;
   model) shift; cmd_model "$@" ;;
   port) shift; cmd_port "$@" ;;
   omlx-version)
@@ -555,6 +584,7 @@ case "${1:-help}" in
   update-claude) cmd_update_claude ;;
   memory) shift; cmd_memory "$@" ;;
   context) shift; cmd_context "$@" ;;
+  priority) shift; cmd_priority "$@" ;;
   permissions) shift; cmd_permissions "$@" ;;
   restore-settings) shift; . "$QWEN4_ROOT/lib/desktop.sh"; locopus_restore "$@" ;;
   recent) qwen4_recent_list ;;

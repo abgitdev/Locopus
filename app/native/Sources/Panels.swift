@@ -61,14 +61,14 @@ extension Launcher {
                    info.needsRestart ? tr("model.pending") : info.mlx ? "MLX" : info.isGGUF ? "GGUF" : "—").help(loaded)
             let engine = info.active ? info.running_engine : info.engine
             let depth = desktop.stale ? nil : info.runningLightningLabel
-            metric("engine.title", tr("name." + engine) + (depth.map { " · MTP " + $0 } ?? ""), acceleration.text)
+            metric("engine.title", tr("name." + engine) + (depth.map { " · " + $0 } ?? ""), acceleration.text)
             metric("port.memory", tr("port.value", String(info.port)) + " · " + memoryValue, tr("memory.rss") + (info.serverPID.map { " · PID \($0)" } ?? ""))
         }
         if info.active && info.running_engine == "omlx" && !desktop.stale {
             HStack {
                 if let placement = info.omlxMemory?.placement {
                     Label(placement, systemImage: info.omlxMemory?.mode == "resident" ? "memorychip" : "externaldrive")
-                        .foregroundStyle(info.omlxMemory?.forced == true ? Color.orange : Color.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let jobs = info.runningJobs {
@@ -119,7 +119,8 @@ extension Launcher {
         if let why = info.projectProblem { Text(tr("problem." + why)).foregroundStyle(.orange) }
     }
 
-    func option(_ key: String, selected: Bool, warning: Bool = false, action: @escaping () -> Void) -> some View {
+    func option(_ key: String, selected: Bool, warning: Bool = false, note: String? = nil, hint: String? = nil,
+                action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
@@ -127,6 +128,8 @@ extension Launcher {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(tr(key))
+                        if let note { Text(note).font(.caption).foregroundStyle(.orange) }
+                        if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
                         if warning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                     }
                     Text(tr(key + ".info")).font(.callout).foregroundStyle(.secondary)
@@ -176,18 +179,17 @@ extension Launcher {
         Tile(compact: true) {
             Text(tr("engine.title")).font(.headline)
             ForEach(Engine.allCases, id: \.self) { engine in
-                option("engine." + engine.rawValue, selected: info.engine == engine.rawValue) {
+                option("engine." + engine.rawValue, selected: info.engine == engine.rawValue,
+                       note: info.missing(engine) ? tr("servers.missing") : nil,
+                       hint: info.neededFormat(engine).map { tr("engine.needs." + $0) }) {
                     desktop.chooseEngine(engine)
-                }.disabled(engine == .omlx ? !info.mlx || info.omlxAvailable != true :
+                }.disabled(engine == .omlx ? !info.mlx :
                            engine != .mtp && !engine.supports(gguf: info.isGGUF, mtp: info.mtp,
-                                                              splashSupported: info.splashSupported != false))
+                                                              splashSupported: info.splashFits))
             }
-            if info.mlx && info.omlxAvailable == false {
-                Link(tr("omlx.download"), destination: Engine.omlxReleases)
-            }
-            if let activeEngine = Engine(rawValue: info.engine), activeEngine != .omlx, activeEngine != .splash || info.splashSupported != false,
-               info.engine_bin == "missing" || (activeEngine == .splash && info.needsSplashSetup) {
-                Button(tr("engine.prepare", activeEngine.packageName)) { desktop.chooseEngine(activeEngine) }
+            if let activeEngine = Engine(rawValue: info.engine), activeEngine != .splash || info.splashFits,
+               info.needsSetup(activeEngine) {
+                Button(tr(info.missing(activeEngine) ? "engine.install" : "engine.prepare", activeEngine.packageName)) { desktop.chooseEngine(activeEngine) }
                     .disabled(info.model != "ok")
             }
             if let status = engineSelectionStatus {
@@ -200,7 +202,7 @@ extension Launcher {
             let dflash = runtimeStatus(info.dflashRuntime)
             let mtp = runtimeStatus(info.mtpRuntime)
             if info.engine == "omlx" {
-                OMLXOptions(hasMTP: info.mtpKind == "mlx", mode: Binding(
+                OMLXOptions(hasMTP: info.mtpKind == "mlx", dflash: info.omlxDFlash, mode: Binding(
                     get: { info.lightningMode }, set: { desktop.perform(["omlx-mtp", $0]) }),
                     trusted: Binding(get: { info.omlxTrusted == true }, set: {
                         desktop.perform(["omlx-trust", $0 ? "on" : "off", info.model_path])
@@ -240,7 +242,8 @@ extension Launcher {
             if info.state == "ready" { return tr("engine.live", engine) }
         }
         if info.engine == "splash", info.splashTokenizerMissing == true { return tr("problem.tokenizer") }
-        return info.splashSupported == false ? tr("engine.splash.hardware") : nil
+        if info.splashSupported == false { return tr("engine.splash.hardware") }
+        return info.splashModel == false ? tr("problem.splash-model") : nil
     }
 
     private var acceleration: (text: String, tone: StatusTone) {
@@ -350,6 +353,15 @@ extension Launcher {
             Text(tr(info.engine == "omlx" ? "omlx.guard" : "memory.help")).foregroundStyle(.secondary)
             Text(tr("restart.info")).font(.callout).foregroundStyle(.secondary)
         }
+        Tile {
+            Toggle(isOn: Binding(get: { info.highPriority == true }, set: {
+                desktop.perform(["priority", $0 ? "high" : "normal"])
+            })) {
+                Text(tr("priority.title")).font(.headline)
+            }.toggleStyle(.switch).disabled(desktop.stale || desktop.working)
+            Text(tr("priority.help")).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if info.engine == "omlx" {
             Tile {
                 HStack {
@@ -374,7 +386,6 @@ extension Launcher {
                 Text(tr("omlx.memory")).font(.headline)
                 if let placement = memory.placement {
                     Label(placement, systemImage: memory.mode == "resident" ? "memorychip" : "externaldrive")
-                        .foregroundStyle(memory.forced == true ? Color.orange : Color.primary)
                 }
                 if let required = memory.residentGB, let ceiling = memory.ceilingGB, let mapped = memory.mappedGB {
                     Text(tr("omlx.memory.help", memorySize(required), memorySize(ceiling), memorySize(mapped)))
@@ -444,9 +455,11 @@ struct SettingEditor: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(tr("editor." + field.rawValue)).font(.title3.bold())
+            Text(field == .memory ? tr("editor.memory", String(MemoryLimit.range.upperBound)) : tr("editor." + field.rawValue))
+                .font(.title3.bold())
             if field == .memory {
-                Slider(value: $amount, in: 12...28, step: 1).tint(.indigoAccent)
+                Slider(value: $amount, in: Double(MemoryLimit.range.lowerBound)...Double(MemoryLimit.range.upperBound), step: 1)
+                    .tint(.indigoAccent)
                 Text(tr("memory.size", String(Int(amount))))
             } else if field == .context {
                 HStack {

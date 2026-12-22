@@ -4,7 +4,7 @@
   Claude Code opens automatically when it is ready.\n\n	  окно можно не трогать, Claude Code откроется сам.\n\n
   Engine: %s · context: %s · permissions: %s · vision: %s\n	  Движок: %s · контекст: %s · разрешения: %s · зрение: %s\n
   The model is loading into memory. This can take a few minutes.\n	  Модель загружается в память. Это может занять несколько минут —\n
-  ✅ Qwen4 is ready. Opening Claude Code…\n\n	  ✅ Qwen4 готова. Запускаю Claude Code…\n\n
+  ✅ %s is ready. Opening Claude Code…\n\n	  ✅ %s готова. Запускаю Claude Code…\n\n
 of	из
 %d min %02d sec	%d мин %02d с
 %d sec	%d с
@@ -45,7 +45,7 @@ Claude Code updated: %s → %s. New windows use the updated version.\n	Claude Co
 Claude:   ❌ missing\n	Claude:   ❌ не установлен\n
 Closed Claude windows: %s.\n	Закрыто окон Claude: %s.\n
 Compatible chip: %s.	Чип %s — подходит.
-Connect the drive named %s. It contains the Qwen4 model.	Подключите диск «%s» — на нём лежит модель Qwen4.
+Connect the drive named %s. It contains the model.	Подключите диск «%s» — на нём лежит модель.
 Copying the vision projector (about 0.9 GB)	Копирую проектор картинок (≈0,9 ГБ)
 Could not activate the verified Locopus setup.	Не удалось применить проверенные настройки Locopus.
 Could not build the application.	Не получилось собрать приложения.
@@ -79,8 +79,8 @@ Could not save the projector installation record.	Не удалось сохра
 Could not save the vision projector setting for this launch.	Не удалось записать конфигурацию проектора для запуска.
 Could not update Claude Code. Check your connection and review %s.	Не получилось обновить Claude Code (нужен интернет). Подробности: %s
 Could not write the server log: %s	Не удалось записать журнал сервера: %s
-Created a local key for Qwen4 access on this Mac.	Создан локальный ключ: с моделью смогут работать только программы Qwen4 на этом Mac.
-Created a separate Claude Code profile for Qwen4.	Отдельная папка настроек Claude Code для Qwen4 готова (обычный Claude Code её не видит).
+Created a local access key on this Mac.	Создан локальный ключ доступа на этом Mac.
+Created a separate Claude Code profile for local models.	Отдельная папка настроек Claude Code для локальных моделей готова (обычный Claude Code её не видит).
 Current version: %s. Checking for updates…\n	Сейчас: %s. Проверяю обновления…\n
 DFlash2:  %s missing (run setup)\n	DFlash2:  %s нет (запустите установщик)\n
 Data:     %s\n	Данные:   %s\n
@@ -121,13 +121,12 @@ Loading the MTP head	Загрузка MTP-головы
 Loading the model	Загрузка модели
 Local access key and settings	Локальный ключ и настройки
 Locopus application	Приложение «Locopus»
-Locopus runs Claude Code with Qwen4 on this Mac.\n	Locopus запускает Claude Code на модели Qwen4, которая работает прямо на этом Mac.\n
-Locopus uses a separate Claude Code profile for Qwen4.	Qwen4 использует свою, отдельную папку настроек.
+Locopus runs Claude Code with a local model on this Mac.\n	Locopus запускает Claude Code на локальной модели, которая работает прямо на этом Mac.\n
+Locopus uses a separate Claude Code profile for local models.	Locopus использует для локальных моделей отдельную папку настроек Claude Code.
 Log:     %s\n	Лог:    %s\n
 Logs:     %s\n	Логи:     %s\n
 MB	МБ
 Use oMLX or Splash for MLX. llama.cpp + MTP supports GGUF.	Для MLX выберите oMLX или Splash. Для llama.cpp + MTP нужен GGUF.
-Install oMLX for MLX or choose a GGUF model.	Установите oMLX для MLX или выберите модель GGUF.
 MTP requires llama.cpp. Open Locopus setup or run brew install llama.cpp.	Для режима MTP нужен llama.cpp: откройте мастер установки Locopus или выполните: brew install llama.cpp
 MTP:      — no head confirmed in the model files\n	MTP:      — голова не подтверждена по файлам модели\n
 MTP:      ✅ embedded in GGUF\n	MTP:      ✅ встроена в GGUF\n
@@ -154,10 +153,10 @@ Model: %s\n	Модель: %s\n
 No embedded or external MTP head was found. Choose plain llama.cpp or Splash.\n	Не найдена встроенная или отдельная MTP-голова. Выберите llama.cpp без MTP или Splash.\n
 No embedded or external MTP head was found. Choose plain llama.cpp.	Нет встроенной или отдельной MTP-головы. Выберите llama.cpp без MTP.
 No model selected	Модель не выбрана
-Nothing is running. Start Qwen4 when you need it.\n	Сейчас работает: ничего. Qwen4 запускается только по вашему клику.\n
-Open Claude windows: %s. Qwen4 will keep running.\n	Открыто окон Claude: %s — Qwen4 остаётся включённой.\n
+Nothing is running. Start the model when you need it.\n	Сейчас работает: ничего. Модель запускается только по вашему клику.\n
+Open Claude windows: %s. %s will keep running.\n	Открыто окон Claude: %s — %s остаётся включённой.\n
 Open Locopus without sudo. Setup does not need an administrator password.	Не запускайте установщик через sudo — пароль администратора ему не нужен. Откройте приложение Locopus.
-Open Qwen4 windows: %s (connections: %s)\n	Открытых окон Qwen4: %s (соединений с моделью: %s)\n
+Open Locopus windows: %s (connections: %s)\n	Открытых окон Locopus: %s (соединений с моделью: %s)\n
 Permissions: Claude asks before commands and edits. Applies to new windows.\n	Разрешения: Claude спрашивает перед командами и правками. Действует в новых окнах.\n
 Permissions: Claude edits files without prompting and asks before commands. Applies to new windows.\n	Разрешения: файлы Claude правит без вопросов, команды спрашивает. Действует в новых окнах.\n
 Permissions: Claude evaluates safety and asks about actions it considers risky. Applies to new windows.\n	Разрешения: авто — Claude сам решает, что безопасно, а опасное спрашивает. Действует в новых окнах.\n
@@ -169,18 +168,19 @@ Port %s is also in use: %s	Порт %s тоже занят: %s
 Port %s is in use by another program%s.\n	Порт %s занят другой программой%s.\n
 Port %s is in use by another program%s.\nClose it or change the port in Updates and logs.\n	Порт %s занят другой программой%s.\nЗакройте её или измените порт в разделе «Обновление и логи».\n
 Port %s is in use by another program.	Порт %s занят другой программой.
+The oMLX app is using port %s. Locopus switched to port %s.\n	Порт %s занят приложением oMLX. Locopus перешёл на порт %s.\n
 Port:     %s %s\n	Порт:     %s %s\n
 Process: pid %s, memory %s	Процесс: pid %s, память процесса %s
 Project:  %s\n	Проект:   %s\n
 Provide --dest DIRECTORY.	Укажите --dest ПАПКА
-Qwen4 is already running.\n	Qwen4 уже работает.\n
-Qwen4 is already stopped.\n	Qwen4 и так не запущена.\n
-Qwen4 is starting in the background. Check with locopus status.\n	Qwen4 запускается в фоне. Проверить: locopus status\n
-Qwen4 is starting or stopping. Wait a moment and try again.\n	Qwen4 сейчас запускается или останавливается. Подождите минуту и попробуйте снова.\n
-Qwen4 port: %s\n	Порт Qwen4: %s\n
-Qwen4 stopped and released its memory.\n	Qwen4 остановлена, память освобождена.\n
-Qwen4 stopped while loading (by request or the idle timer).\n	Qwen4 остановили (кнопкой «Остановить» или автостопом), пока она загружалась.\n
-Qwen4 stopped.\n	Qwen4 выключена.\n
+%s is already running.\n	%s уже работает.\n
+The model is already stopped.\n	Модель и так не запущена.\n
+%s is starting in the background. Check with locopus status.\n	%s запускается в фоне. Проверить: locopus status\n
+The model is starting or stopping. Wait a moment and try again.\n	Модель сейчас запускается или останавливается. Подождите минуту и попробуйте снова.\n
+Model port: %s\n	Порт модели: %s\n
+%s stopped and released its memory.\n	%s остановлена, память освобождена.\n
+%s stopped while loading (by request or the idle timer).\n	%s остановили (кнопкой «Остановить» или автостопом), пока она загружалась.\n
+%s stopped.\n	%s выключена.\n
 Run brew reinstall incoai/tap/splash in Terminal, then retry setup.	Попробуйте переустановить его: в Терминале выполните «brew reinstall incoai/tap/splash», потом запустите установщик ещё раз.
 Running the official Claude Code installer. This usually takes about a minute.	Ставлю Claude Code официальным установщиком Anthropic (около минуты).
 Running: %s\n	Сейчас работает: %s\n
@@ -190,24 +190,24 @@ Server:   %s\n	Сервер:   %s\n
 Session context: %s (%s tokens).\n	Контекст сессии: %s (%s токенов).\n
 Setup checks this Mac, installs dependencies, finds the model and prepares the app.\n	Установщик проверит Mac, поставит недостающие программы, найдёт модель и сделает значки.\n
 Splash checks MLX image support when the model starts.	Для MLX поддержку изображений определит Splash при запуске модели.
-Splash inference engine	Splash — программа, которая запускает Qwen4
+Splash inference engine	Splash — программа, которая запускает модель
 Splash is installed but could not start.	Splash установлен, но не запускается.
 Splash is missing.	Splash не установлен.
 Splash is missing. Open Locopus setup.\n	Splash не установлен. Откройте мастер установки Locopus.\n
 Splash is ready (%s).	Splash готов (%s).
 Splash needs a small draft model (about 790 MB from Hugging Face).\n	Нужна маленькая вспомогательная модель для ускорения (≈790 МБ, скачивается один раз с Hugging Face).\n
-Splash requires Apple M3 or later. Choose GGUF and llama.cpp.	Для Splash нужен Apple M3 или новее. Выберите модель GGUF и движок llama.cpp.
-Splash requires Apple M3 or later. Choose GGUF and llama.cpp.\n	Для Splash нужен Apple M3 или новее. Выберите модель GGUF и движок llama.cpp.\n
+Splash requires Apple M3 or later. Choose oMLX for MLX or llama.cpp for GGUF.	Для Splash нужен Apple M3 или новее. Выберите oMLX для MLX или llama.cpp для GGUF.
+Splash requires Apple M3 or later. Choose oMLX for MLX or llama.cpp for GGUF.\n	Для Splash нужен Apple M3 или новее. Выберите oMLX для MLX или llama.cpp для GGUF.\n
 Splash requires the DFlash2 draft model.\nLocopus setup can download it (about 790 MB).\n	Нет вспомогательной модели для ускорения (DFlash2) — без неё Splash не запускается.\nМастер установки Locopus скачает её (~790 МБ, один раз).\n
 Splash server	сервер Splash
 Splash supports text only with the current Q8_0 projector.	Зрение: рядом с моделью только проектор картинок Q8_0 — Splash его не принимает, поэтому модель
 Splash:   ❌ missing\n	Splash:   ❌ не установлен\n
-Stop Qwen4 and close its windows before changing the port.	Сначала остановите Qwen4 («Locopus» → «⚙️ Управление» → «Остановить Qwen4 и закрыть окна»), потом меняйте порт.
+Stop the model and close its windows before changing the port.	Сначала остановите модель и закройте её окна, потом меняйте порт.
 The Claude Code installer finished but the executable was not found in %s. Retry in Locopus setup.	Установщик Claude Code закончил работу, но программа не появилась в %s. Повторите установку из мастера Locopus.
 The DFlash2 folder %s needs config.json and model.safetensors. Omit --draft-dir to download it during setup.	В папке «%s» нет готовой вспомогательной модели DFlash2 (нужны config.json и model.safetensors). Уберите --draft-dir — установщик скачает её сам.
 The MLX weights folder was not found:\n	Папка с весами MLX не найдена:\n
-The Qwen4 local key is missing. Open Locopus setup.\n	Нет локального ключа Qwen4. Откройте мастер установки Locopus.\n
-The Qwen4 server did not exit. Check the model drive and retry in a minute.\n	Сервер Qwen4 не завершился (возможно, отключён диск). Попробуйте ещё раз через минуту.\n
+The local access key is missing. Open Locopus setup.\n	Нет локального ключа доступа. Откройте мастер установки Locopus.\n
+The model server did not exit. Check the model drive and retry in a minute.\n	Сервер модели не завершился (возможно, отключён диск). Попробуйте ещё раз через минуту.\n
 The app builder did not produce Locopus.app.	Сборщик не создал Locopus.app.
 The application build failed.	Приложения не собраны.
 The application destination is a symbolic link.	На месте приложения находится символическая ссылка.
@@ -226,7 +226,7 @@ The installed version is current: %s.\n	У вас уже последняя ве
 The installer sets up the standard Claude Code app. Your existing sign-in stays in place.	Это обычный Claude Code. Ваш вход по подписке он не трогает: для локального режима
 The local access key is already set.	Локальный ключ уже есть.
 The log is empty.\n	Лог пока пуст.\n
-The memory limit must be between 12 and 28 GB.	Лимит должен быть от 12 до 28 ГБ.
+The memory limit must be between 12 and %s GB.	Лимит должен быть от 12 до %s ГБ.
 The model did not load within %s. See the log at %s.\n	Модель не загрузилась за %s. Посмотрите лог: %s\n
 The model file was not found:\n	Файл модели не найден:\n
 The model ran out of memory. Close other memory-intensive apps and retry.	Не хватает памяти для модели. Закройте тяжёлые программы (браузер с множеством вкладок, другие модели, виртуальные машины) и попробуйте снова.
@@ -250,7 +250,7 @@ Unknown option: %s	Неизвестный параметр: %s
 Update macOS, then return to Locopus setup and select Retry.	Сначала обновите macOS, потом вернитесь в мастер Locopus и нажмите «Повторить».
 Using the existing draft model: %s	Использую готовую вспомогательную модель: %s
 Verified and installed DFlash2 in %s.	DFlash2 проверена и установлена в %s.
-Waiting for Qwen4 to load…\n	Жду, пока Qwen4 загрузится…\n
+Waiting for %s to load…\n	Жду, пока %s загрузится…\n
 Warming up the model	Прогрев модели
 Warming up the model: %s	Прогрев модели: %s
 \n  Claude Code exited.\n	\n  Claude Code завершён.\n
@@ -260,10 +260,10 @@ Warming up the model: %s	Прогрев модели: %s
 \nLocopus setup\n	\nУстановка Locopus\n
 \nReview the errors marked with ❌ above.\n	\nЕсть проблемы — см. ❌ выше.\n
 \n━━ Step %d of %d: %s ━━\n	\n━━ Шаг %d из %d: %s ━━\n
-\n❌ Could not start Qwen4. See the details above.\n	\n❌ Не удалось запустить Qwen4 (подробности выше).\n
-\n❌ Qwen4 could not start.\n	\n❌ Qwen4 не запустилась.\n
+\n❌ Could not start %s. See the details above.\n	\n❌ Не удалось запустить %s (подробности выше).\n
+\n❌ %s could not start.\n	\n❌ %s не запустилась.\n
 \r\033[K   %s Searching for models… %s	\r\033[K   %s Ищу модель на дисках… %s
-\r\033[K%s Loading Qwen4… %s · %s	\r\033[K%s Загружаю Qwen4… %s · %s
+\r\033[K%s Loading %s… %s · %s	\r\033[K%s Загружаю %s… %s · %s
 and restart the engine.	mmproj-…F16.gguf или mmproj-…BF16.gguf той же модели и перезапустите движок.
 ask first	спрашивать
 auto	авто
@@ -285,21 +285,42 @@ planning only	только план
 projector connected	проектор подключён
 unknown	неизвестно
 unknown program	неизвестная программа
-⏳ Qwen4 is loading: %s (elapsed %s).\n	⏳ Qwen4 загружается: %s (прошло %s).\n
-⏳ Qwen4 is restarting or stopping. Wait a moment.\n	⏳ Qwen4 занята перезапуском движка или останавливается. Подождите немного.\n
-⏹  Qwen4 stopped and released its memory.\n	⏹  Qwen4 остановлена (память свободна).\n
-⚠️  Another program is using port %s%s. Qwen4 is stopped.\n	⚠️  Порт %s занят другой программой%s — Qwen4 не запущена.\n
-⚠️  File ownership is disabled on the Qwen4 volume. Any user of this Mac can read the settings and key.\n	⚠️  Диск с папкой Qwen4 игнорирует владельцев файлов: настройки и ключ сможет прочитать любой пользователь этого Mac.\n
-✅ Qwen4 is ready: %s\n	✅ Qwen4 готова: %s\n
-✅ Qwen4 is running and ready.\n	✅ Qwen4 работает и готова отвечать.\n
+⏳ %s is loading: %s (elapsed %s).\n	⏳ %s загружается: %s (прошло %s).\n
+⏳ %s is restarting or stopping. Wait a moment.\n	⏳ %s занята перезапуском движка или останавливается. Подождите немного.\n
+⏹  %s stopped and released its memory.\n	⏹  %s остановлена (память свободна).\n
+⚠️  Another program is using port %s%s. %s is stopped.\n	⚠️  Порт %s занят другой программой%s — %s не запущена.\n
+⚠️  File ownership is disabled on the Locopus volume. Any user of this Mac can read the settings and key.\n	⚠️  Диск с папкой Locopus игнорирует владельцев файлов: настройки и ключ сможет прочитать любой пользователь этого Mac.\n
+✅ %s is ready: %s\n	✅ %s готова: %s\n
+✅ %s is running and ready.\n	✅ %s работает и готова отвечать.\n
 ❌ Folder not found: %s\n	❌ Папка не найдена: %s\n
-❌ Qwen4 failed at the last launch.\n%s\n	❌ Qwen4 упала при последнем запуске.\n%s\n
+❌ %s failed at the last launch.\n%s\n	❌ %s упала при последнем запуске.\n%s\n
 Choose an MLX folder for oMLX.	Для oMLX выберите папку MLX.
-Install oMLX in Applications.	Установите oMLX в «Программы».
-Update oMLX and retry setup.	Обновите oMLX и повторите настройку.
+oMLX is not installed. Choose it under Model and engine, and Locopus will install it.	oMLX не установлен. Выберите его в разделе «Модель и движок», и Locopus его установит.
+Downloading and installing oMLX (about 400 MB)	Скачиваю и устанавливаю oMLX (около 400 МБ)
+Could not install oMLX. Check your connection and free space (about 3 GB), quit oMLX if it is open, then retry.	Не удалось установить oMLX. Проверьте интернет и свободное место (около 3 ГБ), закройте oMLX, если он открыт, и повторите.
+Could not prepare DFlash2 for oMLX. It needs 2 GB of free space on this Mac.	Не удалось подготовить DFlash2 для oMLX. На Mac нужно 2 ГБ свободного места.
 Could not prepare the oMLX profile.	Не удалось подготовить профиль oMLX.
 This model needs Python code. Allow it in Model and engine only if you trust the source.	Модели нужен Python-код. Разрешите его в разделе «Модель и движок», только если доверяете источнику.
 Splash needs the compatible Qwen4 tokenizer. Open Model and engine and run Set Up Splash.	Для Splash нужен совместимый токенизатор Qwen4. В разделе «Модель и движок» нажмите «Подготовить Splash…».
 Preparing the Splash tokenizer	Подготовка токенизатора Splash
 Could not download or verify the Splash tokenizer. Check your connection and retry setup.	Не удалось загрузить или проверить токенизатор Splash. Проверьте интернет и повторите настройку.
 Choose Auto, a depth from 1 to 8, or Off.	Выберите «Авто», глубину от 1 до 8 или «Выкл.».
+%s was not found where Locopus installs it.	%s не найден там, куда его ставит Locopus.
+The trash command is missing, so %s stays installed.	Нет команды trash, поэтому %s остаётся установленным.
+%s is running. Quit it and retry.	%s сейчас работает. Закройте его и повторите.
+Could not move %s to the Trash: %s	Не удалось переместить %s в Корзину: %s
+Could not remove the %s command link.	Не удалось удалить ссылку на команду %s.
+Homebrew could not uninstall %s: %s	Homebrew не смог удалить %s: %s
+Homebrew still lists %s after uninstalling it.	После удаления Homebrew всё ещё показывает %s.
+%s in Splash needs Splash %s or later. Update Splash in Updates and logs.\n	Для %s нужен Splash %s или новее. Обновите Splash в разделе «Обновление и логи».\n
+Splash requires the %s draft model.\nLocopus setup can download it (about %s GB).\n	Нет вспомогательной модели для ускорения %s — без неё Splash не запускается.\nМастер установки Locopus скачает её (~%s ГБ, один раз).\n
+The %s draft model is already installed (%s).	Вспомогательная модель %s уже на месте (%s).
+Downloading the %s draft model (about %s GB from Hugging Face).\n	Нужна вспомогательная модель для ускорения %s (≈%s ГБ, скачивается один раз с Hugging Face).\n
+Verified and installed the %s draft in %s.	Вспомогательная модель %s проверена и установлена в %s.
+%s runs as text only. For images, place its matching projector beside the model.	%s работает только с текстом. Для картинок положите подходящий проектор рядом с моделью.
+Choose high or normal.	Выберите high или normal.
+High priority: on. macOS schedules the model as the foreground app.\n	Высокий приоритет: включён. macOS планирует модель как активное приложение.\n
+High priority: off.\n	Высокий приоритет: выключен.\n
+llama.cpp cannot read Muse Glimmer pictures yet. For pictures, choose Splash under Model and engine.	llama.cpp пока не умеет читать картинки для Muse Glimmer. Для картинок выберите Splash в разделе «Модель и движок».
+llama.cpp cannot read Muse Glimmer pictures yet. For pictures, use an MLX model in oMLX.	llama.cpp пока не умеет читать картинки для Muse Glimmer. Для картинок используйте модель MLX в oMLX.
+Locopus has no DFlash2 for this model yet, so Splash cannot run it. Choose oMLX for MLX or llama.cpp for GGUF.	Для этой модели в Locopus пока нет DFlash2, поэтому Splash её не запустит. Для MLX выберите oMLX, для GGUF — llama.cpp.

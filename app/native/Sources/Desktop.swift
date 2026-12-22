@@ -45,12 +45,10 @@ enum StatusTone {
 
 struct OMLXMemory: Codable {
     var mode: String?
-    var forced: Bool?
     var residentGB, ceilingGB, mappedGB, metalCapGB, loadedGB: Double?
 
     var placement: String? {
         if mode == "resident" { return tr("omlx.ple.ram") }
-        if forced == true { return tr("omlx.ple.forced") }
         return mode == "mmap" ? tr("omlx.ple.ssd") : nil
     }
 }
@@ -70,8 +68,32 @@ struct Snapshot: Codable {
     var llamaAvailable: Bool?
     var splashAvailable: Bool?
     var splashTokenizerMissing: Bool?
-    var needsSplashSetup: Bool { splashAvailable == false || !draft || splashTokenizerMissing == true }
     var omlxAvailable: Bool?
+    // Set for models that need DFlash2 in oMLX: true once its files are ready.
+    var omlxDFlash: Bool?
+    func missing(_ engine: Engine) -> Bool {
+        switch engine {
+        case .splash: return splashAvailable == false
+        case .omlx: return omlxAvailable == false
+        case .llama, .mtp: return llamaAvailable == false
+        }
+    }
+    // The model format an engine needs when the selected model has the other one.
+    func neededFormat(_ engine: Engine) -> String? {
+        guard model == "ok" else { return nil }
+        switch engine {
+        case .splash: return nil
+        case .omlx: return mlx ? nil : "mlx"
+        case .llama, .mtp: return mlx ? "gguf" : nil
+        }
+    }
+    func needsSetup(_ engine: Engine) -> Bool {
+        switch engine {
+        case .splash: return missing(engine) || !draft || splashTokenizerMissing == true
+        case .omlx: return missing(engine) || omlxDFlash == false
+        case .llama, .mtp: return missing(engine)
+        }
+    }
     var omlxMTP: String?
     var omlxTrusted: Bool?
     var omlxNeedsCode: Bool?
@@ -83,22 +105,28 @@ struct Snapshot: Codable {
         guard running_engine == "omlx", let spec = runningSpeculation else { return nil }
         return spec.split(separator: ",").first(where: { $0.hasPrefix("jobs") }).flatMap { Int($0.dropFirst(4)) }
     }
-    var lightningMode: String { mtpKind == "mlx" ? omlxMTP ?? "auto" : "off" }
-    var lightningLabel: String { "Lightning MTP · " + LightningDepth.label(lightningMode) }
+    var lightningMode: String { omlxDFlash == true ? "dflash2" : mtpKind == "mlx" ? omlxMTP ?? "auto" : "off" }
+    var lightningLabel: String { (omlxDFlash == true ? "" : "Lightning MTP · ") + LightningDepth.label(lightningMode) }
     var runningLightningLabel: String? {
-        guard active, running_engine == "omlx", let spec = runningSpeculation,
-              let flag = spec.split(separator: ",").first, flag.hasPrefix("lightning-") else { return nil }
+        guard active, running_engine == "omlx", let flag = runningSpeculation?.split(separator: ",").first else { return nil }
+        if flag == "dflash2" { return LightningDepth.label("dflash2") }
+        guard flag.hasPrefix("lightning-") else { return nil }
         let mode = String(flag.dropFirst("lightning-".count))
-        return LightningDepth.modes.contains(mode) ? LightningDepth.label(mode) : nil
+        return LightningDepth.modes.contains(mode) ? "MTP " + LightningDepth.label(mode) : nil
     }
 
     private var omlxChanged: Bool {
         guard engine == "omlx", let runningSpeculation else { return false }
-        let expected = "lightning-" + lightningMode + (omlxTrusted == true ? ",trusted" : "")
+        let expected = (omlxDFlash == true ? "" : "lightning-") + lightningMode + (omlxTrusted == true ? ",trusted" : "")
         return runningSpeculation != expected + ",jobs" + String(omlxConcurrent ?? 1) + ",ram" + limit
     }
     var splashSupported: Bool?
+    // False when Locopus knows no DFlash2 for the model.
+    var splashModel: Bool?
+    var splashFits: Bool { splashSupported != false && splashModel != false }
     var autostopMinutes: String?
+    var highPriority: Bool?
+    var family: String?
     var runningSpeculation: String?
     var mtpGenerated: Int?
     var mtpAccepted: Int?
@@ -112,6 +140,8 @@ struct Snapshot: Codable {
     var dflashGenerated: Int?
     var runningVision: Bool?
     var visionRestartNeeded: Bool?
+    // The installed llama.cpp does not know this model's picture format yet.
+    var visionUnread: Bool?
     var serverPID: Int?
     var needsRestart: Bool {
         active && (running_engine != engine || omlxChanged || visionRestartNeeded == true ||
@@ -130,6 +160,7 @@ struct Snapshot: Codable {
         return model_path
     }
     var modelName: String { modelDisplayName(model_path) }
+    var familyName: String { family ?? "Qwen4" }
     var isGGUF: Bool { !mlx && model == "ok" && model_path.lowercased().hasSuffix(".gguf") }
     var canUseMTP: Bool { isGGUF && mtp }
     var mtpSource: String { tr("mtp.source." + (mtpKind ?? (mtp ? "embedded" : "unknown"))) }
@@ -137,6 +168,14 @@ struct Snapshot: Codable {
     private var runningMTP: Bool {
         guard running_engine == "mtp" || running_engine == "llama" else { return false }
         return runningSpeculation.map { $0.split(separator: ",").contains("draft-mtp") } ?? (running_engine == "mtp")
+    }
+
+    private func counted(_ accepted: Int?, _ generated: Int?) -> (text: String, tone: StatusTone)? {
+        guard let accepted, let generated, generated > 0, (0...generated).contains(accepted) else { return nil }
+        return (tr(accepted == 0 ? "runtime.count.zero" : "runtime.count.active",
+                   accepted.formatted(.number.locale(Language.locale)),
+                   generated.formatted(.number.locale(Language.locale))),
+                accepted > 0 ? .confirmed : .neutral)
     }
 
     var mtpRuntime: (text: String, tone: StatusTone) {
@@ -147,6 +186,7 @@ struct Snapshot: Codable {
                 if state == "starting" { return (tr("mtp.runtime.loading"), .neutral) }
                 let mode = runningSpeculation?.split(separator: ",").first.map(String.init) ?? ""
                 if mode == "lightning-off" { return (tr("omlx.off"), .neutral) }
+                if mode == "dflash2" { return counted(mtpAccepted, mtpGenerated) ?? (tr("dflash.runtime.wait"), .neutral) }
                 switch omlxPhase {
                 case "paused": return (tr("omlx.paused"), .neutral)
                 case "probe": return (tr("omlx.probe"), .neutral)
@@ -168,19 +208,8 @@ struct Snapshot: Codable {
             if state == "busy" { return (tr("runtime.unavailable"), .neutral) }
             if let mtpFailure { return (tr("mtp.failure." + mtpFailure), .warning) }
             let exclusiveMTP = runningSpeculation == "draft-mtp"
-            let counts = [
-                (mtpAccepted, mtpGenerated),
-                (exclusiveMTP ? draftAccepted : nil, exclusiveMTP ? draftGenerated : nil)
-            ]
-            for (accepted, generated) in counts {
-                if let accepted, let generated, generated > 0, (0...generated).contains(accepted) {
-                    return (tr(accepted == 0 ? "runtime.count.zero" : "runtime.count.active",
-                               accepted.formatted(.number.locale(Language.locale)),
-                               generated.formatted(.number.locale(Language.locale))),
-                            accepted > 0 ? .confirmed : .neutral)
-                }
-            }
-            return (tr(samples?.contains { $0.source == "llama.cpp" } == true ? "mtp.runtime.no-stats" : "mtp.wait"), .neutral)
+            return counted(mtpAccepted, mtpGenerated) ?? (exclusiveMTP ? counted(draftAccepted, draftGenerated) : nil) ??
+                (tr(samples?.contains { $0.source == "llama.cpp" } == true ? "mtp.runtime.no-stats" : "mtp.wait"), .neutral)
         }
         if state == "failed", runningMTP && running_model == model_path && engine == "mtp" {
             return (tr("mtp.failure." + (mtpFailure ?? "server")), .warning)
@@ -214,11 +243,7 @@ struct Snapshot: Codable {
             guard let generated = dflashGenerated, let accepted = dflashAccepted else {
                 return (tr("dflash.runtime.unknown"), .neutral)
             }
-            if generated == 0 { return (tr("dflash.runtime.wait"), .neutral) }
-            return (tr(accepted == 0 ? "runtime.count.zero" : "runtime.count.active",
-                       accepted.formatted(.number.locale(Language.locale)),
-                       generated.formatted(.number.locale(Language.locale))),
-                    accepted > 0 ? .confirmed : .neutral)
+            return counted(accepted, generated) ?? (tr("dflash.runtime.wait"), .neutral)
         case "starting": return (tr("dflash.runtime.loading"), .neutral)
         case "busy": return (tr("runtime.unavailable"), .neutral)
         case "failed" where running_engine == "splash" && running_model == model_path:
@@ -239,12 +264,14 @@ struct Snapshot: Codable {
             return (tr("vision.unknown"), .neutral)
         }
         if mlx { return (tr("vision.after-start"), .neutral) }
+        if visionUnread == true { return (tr("vision.projector.unread"), .warning) }
         if isGGUF { return vision ? (tr("vision.projector.ready"), .neutral) : (tr("vision.projector.missing"), .warning) }
         return ("—", .neutral)
     }
     var projectProblem: String? {
         if state == "foreign" { return "foreign" }
         if model != "ok" { return "model" }
+        if engine == "splash", splashModel == false { return "splash-model" }
         if engine == "splash", splashTokenizerMissing == true { return "tokenizer" }
         if engine == "omlx", omlxNeedsCode == true, omlxTrusted != true { return "omlx-code" }
         if claude != "ok" || engine_bin != "ok" { return "dependency" }
@@ -262,7 +289,10 @@ struct LocalCLI: Sendable {
             !$0.key.hasPrefix("QWEN4_") && !["BASH_ENV","ENV","SHELLOPTS","LOCOPUS_INSTALL","LOCOPUS_LANGUAGE","LOCOPUS_SETUP_CONFIG"].contains($0.key)
         }
     }
-    struct Failure: Error { let kind: String }
+    struct Failure: Error {
+        let kind: String
+        var detail: String? = nil
+    }
     func run(_ args: [String], removal: Bool = false) async throws -> Data {
         let processEnvironment = environment.merging(["LOCOPUS_LANGUAGE": Language.code]) { explicit, _ in explicit }
         return try await Task.detached {
@@ -280,8 +310,9 @@ struct LocalCLI: Sendable {
                 if removal, let line = output.split(separator: 10).last,
                    let event = try? JSONDecoder().decode(InstallerEvent.self, from: Data(line)),
                    event.operation == .uninstall, event.state == .failed, let code = event.errorCode {
-                    throw Failure(kind: code)
+                    throw Failure(kind: code, detail: event.params["detail"])
                 }
+                if process.terminationStatus == 3 && args.first == "select-projector" { throw Failure(kind: "projector-model") }
                 throw Failure(kind: args.first == "select-model" ? "model" : args.first ?? "status")
             }
             return output
@@ -347,7 +378,7 @@ final class Desktop: ObservableObject {
         var id: String { rawValue }
     }
     enum Request: String, Identifiable {
-        case stop, restart, unrestricted, update
+        case stop, restart, unrestricted, update, python
         var id: String { rawValue }
         var command: [String] {
             switch self {
@@ -355,6 +386,7 @@ final class Desktop: ObservableObject {
             case .restart: return ["restart"]
             case .unrestricted: return ["permissions","bypassPermissions"]
             case .update: return ["update-claude"]
+            case .python: return ["omlx-trust","on"]
             }
         }
     }
@@ -388,10 +420,16 @@ final class Desktop: ObservableObject {
                 guard ticket == revision else { return }
                 logs = Self.redact(text)
                 if claudeVersion.isEmpty && result.claude == "ok" {
-                    claudeVersion = (try? await cli.text(["claude-version"])) ?? ""
+                    claudeVersion = await readClaudeVersion()
                 }
             }
         } catch { if ticket == revision { stale = true } }
+    }
+
+    // Claude Code prints "2.1.355 (Claude Code)".
+    private func readClaudeVersion() async -> String {
+        ((try? await cli.text(["claude-version"])) ?? "").replacingOccurrences(of: " (Claude Code)", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func resumePending() {
@@ -450,19 +488,12 @@ final class Desktop: ObservableObject {
     }
 
     func chooseEngine(_ engine: Engine) {
-        guard engine != .splash || snapshot.splashSupported != false else {
-            feedback = tr("error.SPLASH_HARDWARE")
+        guard engine != .splash || snapshot.splashFits else {
+            feedback = tr(snapshot.splashSupported == false ? "error.SPLASH_HARDWARE" : "problem.splash-model")
             return
         }
-        if engine == .omlx {
-            guard snapshot.mlx && snapshot.model == "ok" else { feedback = tr("problem.model"); return }
-            guard snapshot.omlxAvailable == true else { feedback = tr("error.OMLX"); return }
-            perform(["engine", "omlx"])
-            return
-        }
-        let needsSetup = engine == .splash ?
-            snapshot.needsSplashSetup : snapshot.llamaAvailable == false
-        if needsSetup && (engine.supports(gguf: snapshot.isGGUF, mtp: snapshot.mtp)) {
+        guard engine != .omlx || snapshot.mlx else { feedback = tr("problem.model"); return }
+        if snapshot.needsSetup(engine) && (engine.supports(gguf: snapshot.isGGUF, mtp: snapshot.mtp)) {
             guard !snapshot.active && snapshot.windows == 0 else { feedback = tr("servers.stop"); return }
             guard snapshot.model == "ok" else { feedback = tr("problem.model"); return }
             engineSetup = EngineSetupRequest(engine: engine, modelPath: snapshot.model_path)
@@ -506,8 +537,21 @@ final class Desktop: ObservableObject {
 
     func openProject() { launchProject(restart: false) }
 
+    // Setup installs a missing engine, Claude Code and DFlash2.
+    private func setUpEngine() -> Bool {
+        guard let engine = Engine(rawValue: snapshot.engine), snapshot.model == "ok", !snapshot.active, snapshot.windows == 0,
+              engine.supports(gguf: snapshot.isGGUF, mtp: snapshot.mtp, splashSupported: snapshot.splashFits)
+        else { return false }
+        engineSetup = EngineSetupRequest(engine: engine, modelPath: snapshot.model_path)
+        return true
+    }
+
     func launchProject(restart: Bool) {
-        if let reason = snapshot.projectProblem { feedback = tr("problem." + reason); return }
+        if let reason = snapshot.projectProblem {
+            if reason == "omlx-code" { confirmation = .python; return }
+            if !["dependency","draft","tokenizer"].contains(reason) || !setUpEngine() { feedback = tr("problem." + reason) }
+            return
+        }
         if selected.isEmpty || !FileManager.default.fileExists(atPath: selected) {
             selected = ""
             chooseFolder()
@@ -524,7 +568,15 @@ final class Desktop: ObservableObject {
         perform(["open-session", draft.folder, draft.context, draft.mode, restart ? "restart" : "reuse"])
     }
 
-    func perform(_ arguments: [String]) {
+    func confirm(_ request: Request) {
+        guard request == .python else { perform(request.command); return }
+        // The session window opens right after the permission is saved.
+        perform(request.command + [snapshot.model_path]) { [weak self] in
+            if self?.snapshot.omlxTrusted == true { self?.launchProject(restart: false) }
+        }
+    }
+
+    func perform(_ arguments: [String], then: (() -> Void)? = nil) {
         guard !working else { return }
         if arguments == ["restart"] { launchProject(restart: true); return }
         working = true
@@ -532,6 +584,7 @@ final class Desktop: ObservableObject {
         Task {
             defer { working = false; resumePending() }
             do {
+                let before = arguments.first == "update-claude" ? await readClaudeVersion() : ""
                 _ = try await cli.run(arguments)
                 if arguments.first == "stop-if-idle" {
                     NSApp.terminate(nil)
@@ -540,13 +593,18 @@ final class Desktop: ObservableObject {
                 snapshot = try await cli.snapshot()
                 refreshedAt = Date()
                 stale = false
-                if ["open","restart-open","open-session"].contains(arguments.first ?? "") { panel = .status }
+                if arguments.first == "open-session" { panel = .status }
                 if arguments.first == "update-claude" {
-                    claudeVersion = (try? await cli.text(["claude-version"])) ?? ""
-                    feedback = tr("update.complete")
+                    claudeVersion = await readClaudeVersion()
+                    feedback = before == claudeVersion ? tr("update.complete", claudeVersion)
+                        : tr("update.changed", before, claudeVersion)
+                } else if ["select-model","select-mtp"].contains(arguments.first ?? ""),
+                          let engine = Engine(rawValue: snapshot.engine), snapshot.missing(engine), setUpEngine() {
+                    // The chosen model needs an engine that is not installed: the setup sheet is open now.
                 } else if ["engine","omlx-mtp","omlx-concurrent","omlx-trust","memory","context","model","select-mtp","select-model","select-projector"].contains(arguments.first ?? "") && snapshot.active {
-                    feedback = tr("restart.info")
+                    if then == nil { feedback = tr("restart.info") }
                 }
+                then?()
             } catch {
                 feedback = tr("problem." + ((error as? LocalCLI.Failure)?.kind ?? "status"))
             }

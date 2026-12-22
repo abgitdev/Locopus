@@ -57,7 +57,7 @@ while :; do
     idle_since=""
     continue
   fi
-  [ -n "$idle_since" ] || { idle_since="$(qwen4_now)"; qwen4_log "$(printf 'no Qwen4 windows; idle stop in %s min' "$minutes")"; }
+  [ -n "$idle_since" ] || { idle_since="$(qwen4_now)"; qwen4_log "$(printf 'no session windows; idle stop in %s min' "$minutes")"; }
   if [ $(( $(qwen4_now) - idle_since )) -ge "$limit" ]; then
     # Recheck activity under the start lock before stopping.
     qwen4_lock || continue
@@ -65,7 +65,7 @@ while :; do
     if [ "$(qwen4_clients_count)" -gt 0 ] || [ "$(qwen4_server_clients)" -gt 0 ]; then
       qwen4_unlock; idle_since=""; continue
     fi
-    qwen4_log "$(printf 'idle stop: no Qwen4 windows for %s min; stopping the server' "$minutes")"
+    qwen4_log "$(printf 'idle stop: no session windows for %s min; stopping the server' "$minutes")"
     printf '=== Locopus: idle stop after %s min without windows ===\n' "$minutes" | locopus_write_log "$QWEN4_SERVER_LOG"
     qwen4_server_stop >/dev/null
     qwen4_unlock

@@ -2,17 +2,17 @@
 
 Locopus helps you set up a local model, choose an engine, and open a session. It passes the model address and available context to Claude Code. Configure tools, auto-compaction, and other session preferences in Claude Code. Permissions selected in Locopus apply to the new session.
 
-Drag Locopus into Applications and open it. You need a Mac with Apple silicon, at least 32 GB of unified memory, and macOS 26.4 or later. On M1 and M2, select a folder with one GGUF model or any GGUF part and use llama.cpp. On M3 and later, Splash is also available for MLX and GGUF. Setup and updates require internet access.
+Drag Locopus into Applications and open it. You need a Mac with Apple silicon, at least 32 GB of unified memory, and macOS 26.4 or later. On M1 and M2, use oMLX for MLX folders and llama.cpp for GGUF: select a folder with one model or any GGUF part. On M3 and later, Splash is also available for both. Setup and updates require internet access.
 
 If you launched the installer from the disk image, it will copy the app to Applications. Choose Open Locopus when finished and eject the disk image.
 
-Choose a project folder, context and permissions. Confirm to open Terminal and start Qwen4. Context is shared by the server. Permissions apply to this session. Closing the last session stops the idle server. Review the permission mode before working on important files.
+Choose a project folder, context and permissions. Confirm to open Terminal and start the model. Context is shared by the server. Permissions apply to this session. Closing the last session stops the idle server. Review the permission mode before working on important files.
 
-Settings → Updates and logs has separate controls for Locopus and Claude Code. End sessions and stop Qwen4 before updating. Engine Updates handles one Homebrew formula and its dependencies at a time. You can revert in Locopus while Homebrew retains the previous version.
+Settings → Updates and logs has separate controls for Locopus and Claude Code. End sessions and stop the model before updating. Engine Updates installs a missing engine and handles one Homebrew formula and its dependencies at a time. You can revert in Locopus while Homebrew retains the previous version.
 
 For MTP, select llama.cpp + MTP under Model and engine, then choose a GGUF folder. Splash uses DFlash2 with MLX. Locopus stores DFlash2 in `~/Models/DFlash2/` by default and reuses it when you switch models.
 
-For MLX, install [oMLX](https://github.com/jundot/omlx/releases) in Applications and select oMLX under Other engines. Locopus uses a separate oMLX profile. If the model needs custom Python code, allow it only for a source you trust.
+For MLX, you can also use oMLX: select it under Model and engine. If it is missing, Locopus downloads the official release, checks its signature and puts it in Applications. To update it later, open Engine Updates under Updates and logs. Locopus uses a separate oMLX profile. Muse Glimmer has no built-in MTP, so in oMLX it runs with DFlash2. If the model needs custom Python code, allow it only for a source you trust.
 
 ### Choosing Lightning MTP depth
 

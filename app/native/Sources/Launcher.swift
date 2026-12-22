@@ -33,7 +33,8 @@ struct LocopusDesktop: App {
                     if desktop.snapshot.state != "loading" { UpdateTransaction.acknowledge() }
                     while !Task.isCancelled {
                         do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-                        if !desktop.removal { await desktop.refresh() }
+                        // A hidden, minimized or fully covered window needs no status; activation refreshes at once.
+                        if !desktop.removal, NSApp.occlusionState.contains(.visible) { await desktop.refresh() }
                     }
                 }
             }
@@ -132,9 +133,9 @@ struct Launcher: View {
         }
         .sheet(item: $desktop.picker) { field in SettingEditor(desktop: desktop, field: field) }
         .alert(item: $desktop.confirmation) { item in
-            Alert(title: Text(tr("confirm." + item.rawValue)), message: Text(tr("confirm." + item.rawValue + ".info")),
+            Alert(title: Text(tr("confirm." + item.rawValue, info.familyName)), message: Text(tr("confirm." + item.rawValue + ".info")),
                   primaryButton: .cancel(Text(tr("cancel"))),
-                  secondaryButton: .destructive(Text(tr("action." + item.rawValue))) { desktop.perform(item.command) })
+                  secondaryButton: .destructive(Text(tr("action." + item.rawValue))) { desktop.confirm(item) })
         }
         .alert(tr("app.name"), isPresented: Binding(get: { desktop.feedback != nil },
               set: { if !$0 { desktop.feedback = nil } })) {
@@ -146,7 +147,7 @@ struct Launcher: View {
         HStack(spacing: 8) {
             Circle().fill(info.state == "ready" ? Color.green : info.active ? .orange : .secondary)
                 .frame(width: large ? 14 : 9, height: large ? 14 : 9)
-            Text(tr("state." + info.state)).font(large ? .title2.bold() : .body)
+            Text(tr("state." + info.state, info.familyName)).font(large ? .title2.bold() : .body)
         }
     }
 
@@ -194,7 +195,7 @@ struct Launcher: View {
                     Button(action: desktop.chooseFolder) { Label(tr("project.choose"), systemImage: "folder.badge.plus") }
                     Button { desktop.panel = .status } label: { Label(tr("project.manage"), systemImage: "gearshape") }
                     Spacer()
-                    Button { desktop.confirmation = .stop } label: { Label(tr("project.stop"), systemImage: "power") }
+                    Button { desktop.confirmation = .stop } label: { Label(tr("project.stop", info.familyName), systemImage: "power") }
                         .foregroundStyle(.red).disabled(!info.active && info.windows == 0)
                 }
             }.padding(16).background(.secondary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))

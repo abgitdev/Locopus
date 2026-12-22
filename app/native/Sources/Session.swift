@@ -40,8 +40,8 @@ final class SetupSession: ObservableObject {
     let environment: [String: String]?
     var active: Bool { process != nil }
     var recommendedEngine: Engine {
-        if mac?.splashSupported == true { return .splash }
-        return choice?.format == "mlx" && mac?.omlxAvailable == true ? .omlx : .llama
+        if mac?.splashSupported == true && choice?.splashModel != false { return .splash }
+        return choice?.format == "mlx" ? .omlx : .llama
     }
     var canInstall: Bool {
         guard let choice else { return false }
@@ -72,8 +72,8 @@ final class SetupSession: ObservableObject {
 
     func availableEngines(for item: ModelChoice) -> [Engine] {
         Engine.allCases.filter {
-            ($0 != .omlx || mac?.omlxAvailable == true) &&
-            $0.supports(gguf: item.format == "gguf", mtp: item.mtp, splashSupported: mac?.splashSupported == true)
+            $0.supports(gguf: item.format == "gguf", mtp: item.mtp,
+                        splashSupported: mac?.splashSupported == true && item.splashModel != false)
         }
     }
 
@@ -175,7 +175,6 @@ final class SetupSession: ObservableObject {
                             try progress.receive(Data(line.utf8))
                         } else {
                             let item = try JSONDecoder().decode(ModelChoice.self, from: Data(line.utf8))
-                            if arguments.first == "--models-json", availableEngines(for: item).isEmpty { continue }
                             if !models.contains(item) { models.append(item) }
                         }
                     } catch {
